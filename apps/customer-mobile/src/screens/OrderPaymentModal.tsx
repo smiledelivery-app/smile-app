@@ -1,6 +1,7 @@
 import { AppText as Text } from '@makanza/mobile-ui';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '../components/AppIcon';
 import { api } from '../services/api';
 import type { AppColors } from '../theme/colors';
@@ -23,6 +24,7 @@ type Props={
 const money=(minor:number)=>`₦${(minor/100).toLocaleString('en-NG')}`;
 
 export default function OrderPaymentModal({visible,token,amountMinor,subtotalMinor,deliveryFeeMinor,serviceFeeMinor,deliveryDistanceMeters,busy,error,colors,onClose,onPay}:Props){
+  const insets=useSafeAreaInsets();
   const [balanceMinor,setBalanceMinor]=useState<number|null>(null);
   const [balanceLoading,setBalanceLoading]=useState(false);
   const [balanceError,setBalanceError]=useState('');
@@ -45,7 +47,7 @@ export default function OrderPaymentModal({visible,token,amountMinor,subtotalMin
   const hasBreakdown=subtotalMinor!==undefined&&deliveryFeeMinor!==undefined&&serviceFeeMinor!==undefined;
   return <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
     <View style={s.overlay}>
-      <View style={s.sheet}>
+      <View style={[s.sheet,{paddingBottom:Math.max(insets.bottom+customerSpace.lg,customerSpace.xl)}]}>
         <View style={s.headingRow}>
           <View style={s.headingIcon}><Ionicons name="lock-closed-outline" size={20} color={colors.green}/></View>
           <View style={{flex:1}}><Text style={s.title}>Choose payment</Text><Text style={s.subtitle}>Order total · {money(amountMinor)}</Text></View>

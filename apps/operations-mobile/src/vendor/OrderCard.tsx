@@ -1,15 +1,18 @@
 import { AppText as Text, CancellationReasonModal, type CancellationReason } from '@makanza/mobile-ui';
 import { useState } from 'react';
 import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatOrderNumber, type VendorOrder } from '@makanza/mobile-core';
 import FormField from '../components/FormField';
 import { Ionicons } from '../components/AppIcon';
 import type { AppColors } from '../theme/colors';
 import { vendorRadius, vendorSpace } from '../theme/vendor';
 import { getVendorOrderProgressStep } from '../utils/vendor-orders';
+import { VendorDeliveryRouteMap } from '../rider/DeliveryMap';
 
 type Props = {
   order: VendorOrder;
+  token: string;
   busy: boolean;
   colors: AppColors;
   onAction: (id: string, status: string, reason?: string) => void;
@@ -27,13 +30,14 @@ const REJECTION_OPTIONS: ReadonlyArray<{ id: RejectionReason; title: string; det
   { id: 'NOT_AVAILABLE', title: 'Item not available', detail: 'Your kitchen cannot fulfil this order at the moment.' },
 ];
 
-export default function OrderCard({ order, busy, colors, onAction, onVerifyPickup, onCancel }: Props) {
+export default function OrderCard({ order, token, busy, colors, onAction, onVerifyPickup, onCancel }: Props) {
+  const insets = useSafeAreaInsets();
   const [pickupCode, setPickupCode] = useState('');
   const [cancelOpen, setCancelOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState<RejectionReason>('OUT_OF_STOCK');
 
-  const s = styles(colors);
+  const s = styles(colors, insets.bottom);
   const next =
     order.status === 'CONFIRMED'
       ? (['Accept order', 'ACCEPTED_BY_VENDOR'] as const)
@@ -166,6 +170,10 @@ export default function OrderCard({ order, busy, colors, onAction, onVerifyPicku
         </View>
       )}
 
+      {order.delivery && ['ASSIGNED', 'PICKED_UP'].includes(order.delivery.status) && (
+        <VendorDeliveryRouteMap orderId={order.id} status={order.delivery.status} token={token} colors={colors} />
+      )}
+
       {next && (
         <View style={s.actions}>
           {order.status === 'CONFIRMED' && (
@@ -256,6 +264,7 @@ export default function OrderCard({ order, busy, colors, onAction, onVerifyPicku
         visible={cancelOpen}
         role="VENDOR"
         dark={colors.isDark}
+        bottomInset={insets.bottom}
         busy={busy}
         onClose={() => setCancelOpen(false)}
         onSubmit={(reason, details) => {
@@ -315,7 +324,7 @@ function statusStyle(status: string, colors: AppColors): StatusStyle {
   };
 }
 
-const styles = (c: AppColors) =>
+const styles = (c: AppColors, bottomInset: number) =>
   StyleSheet.create({
     card: {
       padding: vendorSpace.md,
@@ -440,7 +449,7 @@ const styles = (c: AppColors) =>
     modalSheet: {
       paddingHorizontal: vendorSpace.lg,
       paddingTop: vendorSpace.sm,
-      paddingBottom: vendorSpace.xl,
+      paddingBottom: Math.max(bottomInset + vendorSpace.md, vendorSpace.xl),
       borderTopLeftRadius: vendorRadius.xl,
       borderTopRightRadius: vendorRadius.xl,
       backgroundColor: c.paper,

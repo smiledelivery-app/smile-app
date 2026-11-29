@@ -1,10 +1,11 @@
 import { AppText as Text, AppTextInput as TextInput } from '@makanza/mobile-ui';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '../components/AppIcon';
 import { api } from '../services/api';
 import type { AppColors } from '../theme/colors';
-import { ScreenHeader } from '../components/ui';
+import { BackHeader } from '../components/ui';
 import PaystackCheckoutModal from './PaystackCheckoutModal';
 import { customerPalette, customerRadius, customerSpace } from '../theme/customer';
 import { formatOrderNumber } from '../utils/format';
@@ -32,13 +33,15 @@ const filters: { id: Filter; label: string }[] = [
   { id: 'REFUNDED', label: 'Refunded' },
 ];
 
-export default function WalletScreen({ token, demoMode, colors, onSignIn, onHistory }: {
+export default function WalletScreen({ token, demoMode, colors, onBack, onSignIn, onHistory }: {
   token: string | null;
   demoMode: boolean;
   colors: AppColors;
+  onBack: () => void;
   onSignIn: () => void;
   onHistory: () => void;
 }) {
+  const insets = useSafeAreaInsets();
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [balanceMinor, setBalanceMinor] = useState(0);
   const [balanceAvailable,setBalanceAvailable]=useState(false);
@@ -56,8 +59,6 @@ export default function WalletScreen({ token, demoMode, colors, onSignIn, onHist
   const [topUpModalVisible,setTopUpModalVisible]=useState(false);
   const [topUpAmount,setTopUpAmount]=useState('');
   const [topUpError,setTopUpError]=useState('');
-  const walletScroll=useRef<ScrollView|null>(null);
-  const [transferCardOffset,setTransferCardOffset]=useState(0);
   const p=customerPalette(colors);
   const s = styles(p);
 
@@ -218,7 +219,9 @@ export default function WalletScreen({ token, demoMode, colors, onSignIn, onHist
     }
   };
 
-  return <View style={s.screen}><ScreenHeader title="Wallet" subtitle="Your money, all in one place" icon="wallet-outline" colors={colors}/><ScrollView ref={walletScroll} style={{flex:1}} contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
+  return <View style={s.screen}>
+    <BackHeader title="Wallet" subtitle="Your money, all in one place" colors={colors} onBack={onBack}/>
+    <ScrollView style={{flex:1}} contentContainerStyle={s.content} showsVerticalScrollIndicator={false}>
     <View style={s.balanceCard}>
       <View pointerEvents="none" style={s.balanceOrb}/>
       <View style={s.balanceTop}>
@@ -242,22 +245,7 @@ export default function WalletScreen({ token, demoMode, colors, onSignIn, onHist
       </View>
     </View>
 
-    <View style={s.quickActions}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Add money to wallet" onPress={openTopUpModal} style={s.quickActionPrimary}>
-        <View style={s.quickActionIconPrimary}><Ionicons name="add" size={20} color="white"/></View>
-        <Text style={s.quickActionPrimaryText}>Add money</Text>
-      </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="View bank transfer details" onPress={()=>walletScroll.current?.scrollTo({y:transferCardOffset,animated:true})} style={s.quickAction}>
-        <View style={s.quickActionIcon}><Ionicons name="swap-horizontal-outline" size={20} color={p.primary}/></View>
-        <Text style={s.quickActionText}>Transfer</Text>
-      </Pressable>
-      <Pressable accessibilityRole="button" accessibilityLabel="View wallet activity" onPress={onHistory} disabled={!token} style={[s.quickAction,!token&&s.quickActionDisabled]}>
-        <View style={s.quickActionIcon}><Ionicons name="receipt-outline" size={20} color={p.primary}/></View>
-        <Text style={s.quickActionText}>Activity</Text>
-      </Pressable>
-    </View>
-
-    <View style={s.dvaCard} onLayout={event=>setTransferCardOffset(event.nativeEvent.layout.y)}>
+    <View style={s.dvaCard}>
       <View style={s.dvaHeading}>
         <View style={s.dvaIcon}><Ionicons name="business-outline" size={19} color={p.primary}/></View>
         <View style={{flex:1}}><Text style={s.dvaTitle}>Add money by bank transfer</Text><Text style={s.dvaSubtitle}>Your personal Smile wallet account</Text></View>
@@ -279,7 +267,7 @@ export default function WalletScreen({ token, demoMode, colors, onSignIn, onHist
       {dvaError&&dva?.status==='PENDING'?<Text style={s.dvaError}>{dvaError}</Text>:null}
     </View>
 
-    {notice ? <View accessibilityRole="alert" style={s.notice}><Text style={s.noticeText}>{notice}</Text><Pressable accessibilityRole="button" accessibilityLabel="Dismiss message" onPress={() => setNotice('')}><Ionicons name="close" size={21} color={colors.green}/></Pressable></View> : null}
+    {notice ? <View accessibilityRole="alert" style={s.notice}><Text style={s.noticeText}>{notice}</Text><Pressable accessibilityRole="button" accessibilityLabel="Dismiss message" onPress={() => setNotice('')}><Ionicons name="close" size={21} color={p.primary}/></Pressable></View> : null}
 
     <View style={s.historyHeading}>
       <View><Text style={s.historyTitle}>Recent activity</Text><Text style={s.historySubtitle}>Payments and refunds on your orders</Text></View>
@@ -298,7 +286,7 @@ export default function WalletScreen({ token, demoMode, colors, onSignIn, onHist
       <Text style={s.emptyTitle}>Sign in to see your transactions</Text>
       <Text style={s.emptyCopy}>Your payment history is private to your account.</Text>
       <Pressable accessibilityRole="button" onPress={onSignIn} style={s.signInButton}><Text style={s.signInText}>Sign in</Text></Pressable>
-    </View> : loading ? <ActivityIndicator style={s.loader} color={colors.green}/> : error ? <View style={s.empty}>
+    </View> : loading ? <ActivityIndicator style={s.loader} color={p.primary}/> : error ? <View style={s.empty}>
       <Text style={s.emptyTitle}>Transactions unavailable</Text>
       <Text style={s.emptyCopy}>{error}</Text>
     </View> : visibleTransactions.length === 0 ? <View style={s.empty}>
@@ -341,7 +329,7 @@ export default function WalletScreen({ token, demoMode, colors, onSignIn, onHist
   </ScrollView>
   <Modal visible={topUpModalVisible} transparent animationType="slide" onRequestClose={()=>{if(!topUpBusy)setTopUpModalVisible(false);}}>
     <View style={s.topUpOverlay}>
-      <View style={s.topUpSheet}>
+      <View style={[s.topUpSheet,{paddingBottom:Math.max(insets.bottom+customerSpace.lg,customerSpace.xl)}]}>
         <View style={s.topUpHeader}>
           <View style={s.topUpIcon}><Ionicons name="wallet-outline" size={21} color={p.primary}/></View>
           <Pressable accessibilityRole="button" accessibilityLabel="Close top-up form" disabled={topUpBusy} onPress={()=>setTopUpModalVisible(false)} style={s.topUpClose}><Ionicons name="close" size={20} color={p.muted}/></Pressable>
@@ -392,33 +380,25 @@ function formatNaira(amountMinor:number):string{
 const styles = (c: ReturnType<typeof customerPalette>) => StyleSheet.create({
   screen:{flex:1,backgroundColor:c.canvas},
   content:{paddingHorizontal:customerSpace.lg,paddingTop:customerSpace.md,paddingBottom:customerSpace.xxl},
-  balanceCard:{padding:18,borderRadius:customerRadius.xl,backgroundColor:c.balance,overflow:'hidden',shadowColor:'#102b1d',shadowOpacity:.14,shadowRadius:14,shadowOffset:{width:0,height:7},elevation:4},
+  balanceCard:{padding:17,borderRadius:customerRadius.lg,backgroundColor:c.balance,overflow:'hidden'},
   balanceOrb:{position:'absolute',top:-105,right:-45,width:220,height:220,borderRadius:110,backgroundColor:'rgba(255,255,255,.07)'},
   balanceTop:{flexDirection:'row',alignItems:'center',gap:9},
   walletMark:{width:42,height:42,borderRadius:customerRadius.md,alignItems:'center',justifyContent:'center',backgroundColor:'rgba(255,255,255,.14)'},
   balanceHeading:{flex:1,gap:3},
-  balanceCaption:{fontSize:10,fontWeight:'900',letterSpacing:1,color:'#edf4e9'},
-  balanceCurrency:{fontSize:9,fontWeight:'700',letterSpacing:.5,color:'#cddfd2'},
+  balanceCaption:{fontSize:10,fontWeight:'900',letterSpacing:1,color:'#e6f4f4'},
+  balanceCurrency:{fontSize:9,fontWeight:'700',letterSpacing:.5,color:'#c4e3e3'},
   activeBadge:{flexDirection:'row',alignItems:'center',gap:5,paddingHorizontal:9,paddingVertical:6,borderRadius:customerRadius.pill,backgroundColor:'rgba(255,255,255,.12)'},
-  activeDot:{width:6,height:6,borderRadius:3,backgroundColor:'#b9e6c6'},
-  activeText:{fontSize:8,fontWeight:'900',letterSpacing:.6,color:'#edf4e9'},
-  balanceValueRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginTop:14},
+  activeDot:{width:6,height:6,borderRadius:3,backgroundColor:'#9ed8be'},
+  activeText:{fontSize:8,fontWeight:'900',letterSpacing:.6,color:'#e6f4f4'},
+  balanceValueRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginTop:12},
   eyeButton:{width:38,height:38,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.pill,backgroundColor:'rgba(255,255,255,.1)'},
   balance:{fontSize:36,lineHeight:43,fontWeight:'900',letterSpacing:-1.3,color:'white'},
-  balanceNote:{fontSize:10,lineHeight:15,color:'#d8e8dc',marginTop:2},
-  balanceFooter:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,marginTop:17,paddingTop:14,borderTopWidth:1,borderTopColor:'rgba(255,255,255,.16)'},
-  topUpButton:{minHeight:42,alignSelf:'flex-start',flexDirection:'row',alignItems:'center',gap:6,backgroundColor:'#f0f3e8',paddingHorizontal:13,borderRadius:customerRadius.sm},
-  topUpText:{fontSize:10,fontWeight:'900',color:'#174b36'},
+  balanceNote:{fontSize:10,lineHeight:15,color:'#c4e3e3',marginTop:2},
+  balanceFooter:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,marginTop:15,paddingTop:12,borderTopWidth:1,borderTopColor:'rgba(255,255,255,.18)'},
+  topUpButton:{minHeight:40,alignSelf:'flex-start',flexDirection:'row',alignItems:'center',gap:6,backgroundColor:'white',paddingHorizontal:13,borderRadius:customerRadius.sm},
+  topUpText:{fontSize:10,fontWeight:'900',color:c.primary},
   secureLabel:{flexDirection:'row',alignItems:'center',gap:4,paddingRight:2},
   secureText:{fontSize:9,fontWeight:'800',color:'#e4eee5'},
-  quickActions:{flexDirection:'row',gap:8,marginTop:12},
-  quickActionPrimary:{flex:1,minHeight:76,alignItems:'center',justifyContent:'center',gap:7,borderRadius:customerRadius.lg,backgroundColor:c.primary,shadowColor:c.primary,shadowOpacity:.16,shadowRadius:8,shadowOffset:{width:0,height:4},elevation:3},
-  quickAction:{flex:1,minHeight:76,alignItems:'center',justifyContent:'center',gap:7,borderWidth:1,borderColor:c.border,borderRadius:customerRadius.lg,backgroundColor:c.surface},
-  quickActionDisabled:{opacity:.5},
-  quickActionIconPrimary:{width:34,height:34,borderRadius:customerRadius.pill,alignItems:'center',justifyContent:'center',backgroundColor:'rgba(255,255,255,.16)',borderWidth:1,borderColor:'rgba(255,255,255,.12)'},
-  quickActionIcon:{width:34,height:34,borderRadius:customerRadius.pill,alignItems:'center',justifyContent:'center',backgroundColor:c.primarySoft},
-  quickActionPrimaryText:{fontSize:11,fontWeight:'900',color:'white'},
-  quickActionText:{fontSize:11,fontWeight:'900',color:c.ink},
   topUpOverlay:{flex:1,justifyContent:'flex-end',backgroundColor:'rgba(12,24,18,.52)'},
   topUpSheet:{paddingHorizontal:customerSpace.lg,paddingTop:20,paddingBottom:customerSpace.xl,borderTopLeftRadius:customerRadius.xl,borderTopRightRadius:customerRadius.xl,backgroundColor:c.surface},
   topUpHeader:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',marginBottom:15},
@@ -476,8 +456,8 @@ const styles = (c: ReturnType<typeof customerPalette>) => StyleSheet.create({
   emptyCopy:{fontSize:11,lineHeight:17,color:c.muted,marginTop:4,textAlign:'center'},
   signInButton:{minHeight:40,justifyContent:'center',paddingHorizontal:17,borderRadius:customerRadius.sm,backgroundColor:c.primary,marginTop:12},
   signInText:{fontSize:11,fontWeight:'900',color:'white'},
-  transaction:{minHeight:88,flexDirection:'row',alignItems:'center',gap:11,padding:13,marginTop:8,borderWidth:1,borderColor:c.border,borderRadius:customerRadius.md,backgroundColor:c.surface},
-  transactionIcon:{width:43,height:43,borderRadius:customerRadius.md,alignItems:'center',justifyContent:'center'},
+  transaction:{minHeight:72,flexDirection:'row',alignItems:'center',gap:10,paddingVertical:10,borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:c.border},
+  transactionIcon:{width:36,height:36,borderRadius:customerRadius.sm,alignItems:'center',justifyContent:'center'},
   transactionInfo:{flex:1,minWidth:0,gap:2},
   vendor:{fontSize:12,fontWeight:'900',color:c.ink},
   transactionMeta:{fontSize:9,color:c.muted,marginTop:2},

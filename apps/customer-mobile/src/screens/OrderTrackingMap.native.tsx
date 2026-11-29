@@ -2,20 +2,48 @@ import { AppText as Text } from '@makanza/mobile-ui';
 import { Bike, LocateFixed, MapPin } from 'lucide-react-native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
-import MapView, { Marker, PROVIDER_GOOGLE, type Region } from 'react-native-maps';
+import MapView, { Marker, Polyline, PROVIDER_GOOGLE, type Region } from 'react-native-maps';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
-import type { OrderTracking } from '@makanza/mobile-core';
+import type { DeliveryRoute, OrderTracking } from '@makanza/mobile-core';
 import type { AppColors } from '../theme/colors';
 import { customerPalette, customerRadius } from '../theme/customer';
 import { hasNativeGoogleMapsSdk } from '../utils/google-maps';
 
-type Props = { tracking: OrderTracking | null; loading: boolean; error: string; colors: AppColors };
+type Props = { tracking: OrderTracking | null; route: DeliveryRoute | null; routeLoading: boolean; routeError: string; loading: boolean; error: string; colors: AppColors };
 type Coordinate = { latitude: number; longitude: number };
 
 function point(latitude: number | null | undefined, longitude: number | null | undefined): Coordinate | null {
   if (latitude == null || longitude == null || !Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
   if (Math.abs(latitude) > 90 || Math.abs(longitude) > 180) return null;
   return { latitude, longitude };
+}
+
+function decodePolyline(encoded: string): Coordinate[] {
+  const points: Coordinate[] = [];
+  let index = 0;
+  let latitude = 0;
+  let longitude = 0;
+  while (index < encoded.length) {
+    let result = 0;
+    let shift = 0;
+    let byte: number;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20 && index < encoded.length);
+    latitude += result & 1 ? ~(result >> 1) : result >> 1;
+    result = 0;
+    shift = 0;
+    do {
+      byte = encoded.charCodeAt(index++) - 63;
+      result |= (byte & 0x1f) << shift;
+      shift += 5;
+    } while (byte >= 0x20 && index < encoded.length);
+    longitude += result & 1 ? ~(result >> 1) : result >> 1;
+    points.push({ latitude: latitude / 1e5, longitude: longitude / 1e5 });
+  }
+  return points;
 }
 
 const trackingMapHtml = `<!doctype html>
@@ -97,10 +125,20 @@ const trackingMapHtml = `<!doctype html>
         let storeMarker = null;
         let customerMarker = null;
         let riderMarker = null;
+        let routeLine = null;
 
         window.updateTrackingData = function(data) {
           if (!data) return;
           const points = [];
+          if (routeLine) {
+            map.removeLayer(routeLine);
+            routeLine = null;
+          }
+          if (Array.isArray(data.routeCoordinates) && data.routeCoordinates.length > 1) {
+            const routePoints = data.routeCoordinates.map(point => [point.latitude, point.longitude]);
+            routeLine = L.polyline(routePoints, { color: '#194c3a', weight: 5, opacity: 0.9 }).addTo(map);
+            points.push(...routePoints);
+          }
 
           if (data.vendor && typeof data.vendor.latitude === 'number' && typeof data.vendor.longitude === 'number') {
             const pos = [data.vendor.latitude, data.vendor.longitude];
@@ -155,6 +193,7 @@ const trackingMapHtml = `<!doctype html>
           if (riderMarker) points.push(riderMarker.getLatLng());
           if (customerMarker) points.push(customerMarker.getLatLng());
           if (storeMarker) points.push(storeMarker.getLatLng());
+          if (routeLine) points.push(...routeLine.getLatLngs());
 
           if (points.length > 1) {
             map.fitBounds(L.latLngBounds(points), { padding: [55, 55], maxZoom: 16 });
@@ -191,6 +230,7 @@ function GoogleTrackingMap({
   vendor,
   customer,
   rider,
+  routeCoordinates,
   vendorName,
   recenterSignal,
   onFallback,
@@ -198,6 +238,7 @@ function GoogleTrackingMap({
   vendor: Coordinate | null;
   customer: Coordinate | null;
   rider: Coordinate | null;
+  routeCoordinates: Coordinate[];
   vendorName: string;
   recenterSignal: number;
   onFallback: () => void;
@@ -206,8 +247,8 @@ function GoogleTrackingMap({
   const [mapReady, setMapReady] = useState(false);
 
   const allPoints = useMemo(
-    () => [vendor, customer, rider].filter((item): item is Coordinate => !!item),
-    [vendor?.latitude, vendor?.longitude, customer?.latitude, customer?.longitude, rider?.latitude, rider?.longitude]
+    () => [...[vendor, customer, rider].filter((item): item is Coordinate => !!item), ...routeCoordinates],
+    [vendor?.latitude, vendor?.longitude, customer?.latitude, customer?.longitude, rider?.latitude, rider?.longitude, routeCoordinates]
   );
 
   const initialRegion = useMemo(() => computeRegion(allPoints), []);
@@ -247,6 +288,7 @@ function GoogleTrackingMap({
       {vendor && <Marker coordinate={vendor} title={vendorName} pinColor="#228B22" />}
       {customer && <Marker coordinate={customer} title="Delivery address" pinColor="#e87c59" />}
       {rider && <Marker coordinate={rider} title="Rider" pinColor="#194c3a" />}
+      {routeCoordinates.length > 1 && <Polyline coordinates={routeCoordinates} strokeWidth={5} strokeColor="#194c3a" />}
     </MapView>
   );
 }
@@ -263,6 +305,7 @@ function LeafletTrackingMap({
     vendor: Coordinate | null;
     customer: Coordinate | null;
     rider: Coordinate | null;
+    routeCoordinates: Coordinate[];
     recent: boolean;
     vendorName: string;
   };
@@ -340,7 +383,7 @@ function LeafletTrackingMap({
   );
 }
 
-export default function OrderTrackingMap({ tracking, loading, error, colors: c }: Props) {
+export default function OrderTrackingMap({ tracking, route, routeLoading, routeError, loading, error, colors: c }: Props) {
   const p = customerPalette(c);
   const [useFallback, setUseFallback] = useState(() => !hasNativeGoogleMapsSdk());
   const [recenterSignal, setRecenterSignal] = useState(0);
@@ -350,8 +393,12 @@ export default function OrderTrackingMap({ tracking, loading, error, colors: c }
   const customer = point(tracking?.customer?.latitude, tracking?.customer?.longitude);
   const rider = point(tracking?.rider?.latitude, tracking?.rider?.longitude);
   const isPickedUp = tracking?.deliveryStatus === 'PICKED_UP';
+  const routeCoordinates = useMemo(
+    () => route?.encodedPolyline ? decodePolyline(route.encodedPolyline) : [],
+    [route?.encodedPolyline]
+  );
 
-  const hasPins = !!(vendor || customer || rider);
+  const hasPins = !!(vendor || customer || rider || routeCoordinates.length);
 
   const locationAge = tracking?.rider?.updatedAt
     ? Math.max(0, Math.floor((Date.now() - Date.parse(tracking.rider.updatedAt)) / 1000))
@@ -363,6 +410,7 @@ export default function OrderTrackingMap({ tracking, loading, error, colors: c }
       vendor,
       customer,
       rider,
+      routeCoordinates,
       recent,
       vendorName: tracking?.vendor?.name ?? 'Restaurant',
     }),
@@ -373,6 +421,7 @@ export default function OrderTrackingMap({ tracking, loading, error, colors: c }
       customer?.longitude,
       rider?.latitude,
       rider?.longitude,
+      routeCoordinates,
       recent,
       tracking?.vendor?.name,
     ]
@@ -400,6 +449,7 @@ export default function OrderTrackingMap({ tracking, loading, error, colors: c }
               vendor={vendor}
               customer={customer}
               rider={rider}
+              routeCoordinates={routeCoordinates}
               vendorName={trackingPayload.vendorName}
               recenterSignal={recenterSignal}
               onFallback={triggerFallback}
@@ -435,12 +485,14 @@ export default function OrderTrackingMap({ tracking, loading, error, colors: c }
             </Pressable>
             <View style={[styles.mapCaption, { backgroundColor: p.surface }]}>
               <Text style={[styles.captionText, { color: p.ink }]}>
-                {isPickedUp ? 'Heading to you' : 'Going to restaurant'}
+                {route?.leg === 'DROPOFF' || isPickedUp ? 'Rider route to you' : 'Rider route to restaurant'}
               </Text>
               <Text style={[styles.captionSub, { color: p.muted }]}>
-                {isPickedUp
-                  ? 'Your rider has picked up the order'
-                  : 'Your rider is heading to the pickup'}
+                {route
+                  ? `${(route.distanceMeters / 1000).toFixed(1)} km${route.durationSeconds === null ? '' : ` · about ${Math.max(1, Math.round(route.durationSeconds / 60))} min`}`
+                  : routeLoading
+                    ? 'Calculating Google Maps route…'
+                    : routeError || (isPickedUp ? 'Your rider has picked up the order' : 'Your rider is heading to the pickup')}
               </Text>
             </View>
           </>

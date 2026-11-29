@@ -45,6 +45,17 @@ export function canVendorTransition(from:string,to:string):boolean {
   return !!vendorTransitions[from as VendorOrderStatus]?.includes(to as VendorOrderStatus);
 }
 
+const customerCancellableStatuses = new Set([
+  'PENDING_PAYMENT',
+  'PAYMENT_FAILED',
+  'CONFIRMED',
+  'ACCEPTED_BY_VENDOR',
+]);
+
+export function canCustomerCancelOrder(status: string): boolean {
+  return customerCancellableStatuses.has(status);
+}
+
 /** Calculates the distance-based rider fee in minor units (kobo) rounded to the nearest ₦50. */
 export function calculateDeliveryFeeMinor(
   distanceMeters: number,

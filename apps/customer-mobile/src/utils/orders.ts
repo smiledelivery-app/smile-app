@@ -30,11 +30,9 @@ const UNPAID_OR_FAILED_STATUSES = new Set([
 
 const CANCELLABLE_STATUSES = new Set([
   'PENDING_PAYMENT',
+  'PAYMENT_FAILED',
   'CONFIRMED',
   'ACCEPTED_BY_VENDOR',
-  'PREPARING',
-  'READY_FOR_PICKUP',
-  'RIDER_ASSIGNED',
 ]);
 
 export function isOrderOngoing(order: Pick<CustomerOrder, 'status'>): boolean {

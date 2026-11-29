@@ -3,14 +3,13 @@ import { WebView, type DomWebViewRef } from '@expo/dom-webview';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from 'react-native';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE, type LatLng, type Region } from 'react-native-maps';
-import type { RiderDelivery } from '@makanza/mobile-core';
+import type { DeliveryRoute, RiderDelivery } from '@makanza/mobile-core';
 import { api } from '../services/api';
 import type { AppColors } from '../theme/colors';
 import { hasNativeGoogleMapsSdk } from '../utils/google-maps';
 import { getLeafletMapUri } from '../utils/leaflet-html';
 
 type Coordinate = { latitude: number; longitude: number };
-type RouteData = { deliveryId: string; leg: 'PICKUP' | 'DROPOFF'; origin: Coordinate; destination: Coordinate; distanceMeters: number; durationSeconds: number | null; encodedPolyline: string; provider: 'google' };
 const coord = (latitude: number | string | null | undefined, longitude: number | string | null | undefined): Coordinate | null => {
   if (latitude === null || latitude === undefined || longitude === null || longitude === undefined) return null;
   const point = { latitude: Number(latitude), longitude: Number(longitude) };
@@ -86,7 +85,7 @@ const leafletDeliveryHtml = `<!doctype html>
   </body>
 </html>`;
 
-function GoogleDeliveryMapView({ region, mapPoints, coordinates, route, delivery, onFallback }: { region: Region; mapPoints: Coordinate[]; coordinates: LatLng[]; route: RouteData | null; delivery: RiderDelivery; onFallback: () => void }) {
+function GoogleDeliveryMapView({ region, mapPoints, coordinates, route, deliveryStatus, vendorName, showUserLocation, onFallback }: { region: Region; mapPoints: Coordinate[]; coordinates: LatLng[]; route: DeliveryRoute | null; deliveryStatus: string; vendorName: string; showUserLocation: boolean; onFallback: () => void }) {
   const [mapReady, setMapReady] = useState(false);
 
   useEffect(() => {
@@ -96,12 +95,12 @@ function GoogleDeliveryMapView({ region, mapPoints, coordinates, route, delivery
   }, [mapReady, onFallback]);
 
   return (
-    <MapView provider={PROVIDER_GOOGLE} style={styles.map} initialRegion={region} region={region} onMapReady={() => setMapReady(true)} showsUserLocation showsMyLocationButton>
+    <MapView provider={PROVIDER_GOOGLE} style={styles.map} initialRegion={region} region={region} onMapReady={() => setMapReady(true)} showsUserLocation={showUserLocation} showsMyLocationButton={showUserLocation}>
       {mapPoints.map((point, index) => (
         <Marker
           key={`${index}-${point.latitude}-${point.longitude}`}
           coordinate={point}
-          title={route ? index === 0 ? 'Your current location' : delivery.status === 'PICKED_UP' ? 'Customer drop-off' : delivery.order.vendor.name : delivery.status === 'PICKED_UP' ? 'Customer drop-off' : delivery.order.vendor.name}
+          title={route ? index === 0 ? 'Rider location' : deliveryStatus === 'PICKED_UP' ? 'Customer drop-off' : vendorName : deliveryStatus === 'PICKED_UP' ? 'Customer drop-off' : vendorName}
           pinColor={route && index === 0 ? '#194c3a' : '#e87c59'}
         />
       ))}
@@ -110,7 +109,7 @@ function GoogleDeliveryMapView({ region, mapPoints, coordinates, route, delivery
   );
 }
 
-function LeafletDeliveryMapView({ mapPoints, coordinates, route, delivery, colors: c }: { mapPoints: Coordinate[]; coordinates: LatLng[]; route: RouteData | null; delivery: RiderDelivery; colors: AppColors }) {
+function LeafletDeliveryMapView({ mapPoints, coordinates, route, deliveryStatus, vendorName, colors: c }: { mapPoints: Coordinate[]; coordinates: LatLng[]; route: DeliveryRoute | null; deliveryStatus: string; vendorName: string; colors: AppColors }) {
   const webMap = useRef<DomWebViewRef>(null);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState(false);
@@ -119,11 +118,11 @@ function LeafletDeliveryMapView({ mapPoints, coordinates, route, delivery, color
   const payload = useMemo(() => ({
     points: mapPoints.map((point, index) => ({
       ...point,
-      title: route ? index === 0 ? 'Your current location' : delivery.status === 'PICKED_UP' ? 'Customer drop-off' : delivery.order.vendor.name : delivery.status === 'PICKED_UP' ? 'Customer drop-off' : delivery.order.vendor.name,
+      title: route ? index === 0 ? 'Rider location' : deliveryStatus === 'PICKED_UP' ? 'Customer drop-off' : vendorName : deliveryStatus === 'PICKED_UP' ? 'Customer drop-off' : vendorName,
       color: route && index === 0 ? '#194c3a' : '#e87c59',
     })),
     coordinates,
-  }), [mapPoints, coordinates, route, delivery.status, delivery.order.vendor.name]);
+  }), [mapPoints, coordinates, route, deliveryStatus, vendorName]);
 
   const payloadRef = useRef(payload);
   payloadRef.current = payload;
@@ -172,51 +171,71 @@ function LeafletDeliveryMapView({ mapPoints, coordinates, route, delivery, color
   );
 }
 
-export default function DeliveryMap({ delivery, token, colors: c }: { delivery: RiderDelivery; token: string; colors: AppColors }) {
-  const [route, setRoute] = useState<RouteData | null>(null);
+function ActiveDeliveryRouteMap({ routeUrl, status, vendorName, fallbackDestination, showUserLocation, token, colors: c }: { routeUrl: string; status: string; vendorName: string; fallbackDestination: Coordinate | null; showUserLocation: boolean; token: string; colors: AppColors }) {
+  const [route, setRoute] = useState<DeliveryRoute | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [useFallback, setUseFallback] = useState(() => !hasNativeGoogleMapsSdk());
   const triggerFallback = useCallback(() => setUseFallback(true), []);
-  const vendorPoint = coord(delivery.order.vendor.latitude, delivery.order.vendor.longitude);
-  const customerPoint = coord(delivery.order.address?.latitude, delivery.order.address?.longitude);
-
   useEffect(() => {
     let active = true;
     setLoading(true); setError(''); setRoute(null);
-    api.get<RouteData>(`/rider/deliveries/${encodeURIComponent(delivery.id)}/route`, token)
-      .then(result => { if (active) setRoute(result); })
-      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : 'Route details are unavailable.'); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [delivery.id, delivery.status, token]);
+    const refresh = async () => {
+      try {
+        const result = await api.get<DeliveryRoute>(routeUrl, token);
+        if (active) { setRoute(result); setError(''); }
+      } catch (reason) {
+        if (active) {
+          setRoute(null);
+          setError(reason instanceof Error ? reason.message : 'Route details are unavailable.');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void refresh();
+    const timer = setInterval(() => void refresh(), 60000);
+    return () => { active = false; clearInterval(timer); };
+  }, [routeUrl, status, token]);
 
   const coordinates = useMemo(() => route?.encodedPolyline ? decodePolyline(route.encodedPolyline) : [], [route?.encodedPolyline]);
   const region = useMemo((): Region | undefined => {
-    const points = [route?.origin, route?.destination, vendorPoint, customerPoint].filter((p): p is Coordinate => !!p);
+    const points = route ? [...coordinates, route.origin, route.destination] : fallbackDestination ? [fallbackDestination] : [];
     if (!points.length) return undefined;
     const minLat = Math.min(...points.map(p => p.latitude)); const maxLat = Math.max(...points.map(p => p.latitude));
     const minLng = Math.min(...points.map(p => p.longitude)); const maxLng = Math.max(...points.map(p => p.longitude));
     return { latitude: (minLat + maxLat) / 2, longitude: (minLng + maxLng) / 2, latitudeDelta: Math.max(.012, (maxLat - minLat) * 1.8), longitudeDelta: Math.max(.012, (maxLng - minLng) * 1.8) };
-  }, [route, vendorPoint?.latitude, vendorPoint?.longitude, customerPoint?.latitude, customerPoint?.longitude]);
+  }, [route, coordinates, fallbackDestination?.latitude, fallbackDestination?.longitude]);
 
-  const destination = route?.destination ?? (delivery.status === 'PICKED_UP' ? customerPoint : vendorPoint);
+  const destination = route?.destination ?? fallbackDestination;
   const mapPoints = useMemo(() => route ? [route.origin, route.destination] : destination ? [destination] : [], [route, destination]);
+  const routeLeg = route?.leg ?? (status === 'PICKED_UP' ? 'DROPOFF' : 'PICKUP');
 
   return <View style={[styles.wrap, { backgroundColor: c.cream, borderColor: c.line }]}>
     {region ? (
       useFallback ? (
-        <LeafletDeliveryMapView mapPoints={mapPoints} coordinates={coordinates} route={route} delivery={delivery} colors={c} />
+        <LeafletDeliveryMapView mapPoints={mapPoints} coordinates={coordinates} route={route} deliveryStatus={status} vendorName={vendorName} colors={c} />
       ) : (
-        <GoogleDeliveryMapView region={region} mapPoints={mapPoints} coordinates={coordinates} route={route} delivery={delivery} onFallback={triggerFallback} />
+        <GoogleDeliveryMapView region={region} mapPoints={mapPoints} coordinates={coordinates} route={route} deliveryStatus={status} vendorName={vendorName} showUserLocation={showUserLocation} onFallback={triggerFallback} />
       )
-    ) : <View style={styles.mapFallback}><Text style={[styles.fallbackTitle, { color: c.ink }]}>Route map</Text><Text style={[styles.fallbackCopy, { color: c.muted }]}>A map pin is not available for this stop yet.</Text></View>}
+    ) : <View style={styles.mapFallback}><Text style={[styles.fallbackTitle, { color: c.ink }]}>Route map</Text><Text style={[styles.fallbackCopy, { color: c.muted }]}>{loading ? 'Calculating live rider route…' : error || 'A route becomes available when the rider shares a recent location.'}</Text></View>}
     <View style={styles.routeMeta}>
-      <View style={styles.routeCopy}><Text style={[styles.leg, { color: c.green }]}>{route?.leg === 'DROPOFF' || delivery.status === 'PICKED_UP' ? 'TO CUSTOMER' : 'TO PICKUP'}</Text><Text style={[styles.distance, { color: c.ink }]}>{route ? `${(route.distanceMeters / 1000).toFixed(1)} km · ${route.durationSeconds === null ? 'ETA unavailable' : `${Math.max(1, Math.round(route.durationSeconds / 60))} min`}` : loading ? 'Calculating Google route…' : error}</Text></View>
+      <View style={styles.routeCopy}><Text style={[styles.leg, { color: c.green }]}>{routeLeg === 'DROPOFF' ? 'TO CUSTOMER' : 'TO PICKUP'}</Text><Text style={[styles.distance, { color: c.ink }]}>{route ? `${(route.distanceMeters / 1000).toFixed(1)} km · ${route.durationSeconds === null ? 'ETA unavailable' : `${Math.max(1, Math.round(route.durationSeconds / 60))} min`}` : loading ? 'Calculating Google route…' : error || 'Route details unavailable.'}</Text></View>
       {destination && <Pressable accessibilityRole="button" onPress={() => void Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${destination.latitude},${destination.longitude}&travelmode=driving`)} style={[styles.navigate, { backgroundColor: c.green }]}><Text style={styles.navigateText}>Navigate</Text></Pressable>}
     </View>
     {loading && <ActivityIndicator style={styles.loader} color={c.green}/>}
   </View>;
+}
+
+export default function DeliveryMap({ delivery, token, colors }: { delivery: RiderDelivery; token: string; colors: AppColors }) {
+  const vendorPoint = coord(delivery.order.vendor.latitude, delivery.order.vendor.longitude);
+  const customerPoint = coord(delivery.order.address?.latitude, delivery.order.address?.longitude);
+  const fallbackDestination = delivery.status === 'PICKED_UP' ? customerPoint : vendorPoint;
+  return <ActiveDeliveryRouteMap routeUrl={`/rider/deliveries/${encodeURIComponent(delivery.id)}/route`} status={delivery.status} vendorName={delivery.order.vendor.name} fallbackDestination={fallbackDestination} showUserLocation token={token} colors={colors} />;
+}
+
+export function VendorDeliveryRouteMap({ orderId, status, token, colors }: { orderId: string; status: string; token: string; colors: AppColors }) {
+  return <ActiveDeliveryRouteMap routeUrl={`/vendor/orders/${encodeURIComponent(orderId)}/route`} status={status} vendorName="Your restaurant" fallbackDestination={null} showUserLocation={false} token={token} colors={colors} />;
 }
 
 function decodePolyline(encoded: string): LatLng[] {

@@ -1,1 +1,1 @@
-export { default } from './DeliveryMap.native';
+export { default, VendorDeliveryRouteMap } from './DeliveryMap.native';

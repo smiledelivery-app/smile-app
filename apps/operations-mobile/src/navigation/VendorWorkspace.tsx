@@ -2,6 +2,7 @@ import { AppText as Text } from '@makanza/mobile-ui';
 import type { CancellationReason } from '@makanza/mobile-ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, BackHandler, Image, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import type { Product, ProductAddon, VendorOrder } from '@makanza/mobile-core';
@@ -106,7 +107,7 @@ export default function VendorWorkspace(p:Props){
   const openHistory=()=>{setHistoryFilter('all');setOrderPeriod('All time');setHistoryOpen(true);};
   const fixedEyebrow=tab==='orders'?'STORE QUEUE':tab==='products'?'YOUR MENU':tab==='account'?'YOUR WORKSPACE':'STORE OPERATIONS';const fixedTitle=tab==='orders'?'Orders':tab==='products'?'Products & extras':tab==='account'?'Profile':'Overview';const fixedBody=tab==='orders'?(p.orders.length?`${orderTabCounts.incoming} incoming · ${orderTabCounts.accepted} accepted · ${p.orders.length} total`:'Accept or reject incoming orders, prepare them, and track handoff.'):tab==='products'?'List each thing you sell and set a separate price for every extra.':tab==='account'?'Manage your personal details and your store.':'Manage incoming orders and your store menu.';
   return <View style={s.flex}>{tab!=='overview'&&<View style={s.fixedHeader}><Heading eyebrow={fixedEyebrow} title={fixedTitle} body={fixedBody} c={c} loading={tab==='orders'&&p.loading} onRefresh={tab==='orders'?p.onReload:undefined} onHistory={tab==='orders'?openHistory:undefined}/></View>}<ScrollView key={tab} style={s.flex} contentContainerStyle={s.content} refreshControl={tab==='orders'?<RefreshControl refreshing={p.loading} onRefresh={p.onReload} tintColor={c.green}/>:undefined}>{pendingReview&&!pendingReviewDismissed&&<View style={s.review}><View style={s.reviewHeader}><Text style={s.reviewTitle}>Application pending review</Text><Pressable accessibilityRole="button" accessibilityLabel="Dismiss application review notice" onPress={()=>setPendingReviewDismissed(true)} hitSlop={8}><Ionicons name="close" size={18} color={c.muted}/></Pressable></View><Text style={s.copy}>You can prepare your menu and explore the workspace while we review your application. Orders and payouts activate after approval.</Text></View>}
-    {tab==='overview'&&<><Heading eyebrow="STORE OPERATIONS" title="Overview" body="Manage incoming orders and your store menu." c={c}/>{p.notice?<Text style={s.success}>{p.notice}</Text>:null}{p.error?<Text accessibilityRole="alert" style={s.error}>{p.error}</Text>:null}<View style={s.hero}><Text style={s.heroTitle}>{profile?.name??'Your store'}</Text><View style={s.metrics}><Metric label="NEW" value={p.orders.filter(o=>o.status==='CONFIRMED').length} c={c}/><Metric label="PREPARING" value={p.orders.filter(o=>['ACCEPTED_BY_VENDOR','PREPARING'].includes(o.status)).length} c={c}/><Metric label="ORDERS" value={p.orders.length} c={c}/></View></View><View style={s.titleRow}><Text style={s.title}>Needs your attention</Text><Pressable accessibilityRole="button" onPress={()=>setTab('orders')}><Text style={s.link}>All orders ›</Text></Pressable></View>{p.orders.filter(o=>['CONFIRMED','ACCEPTED_BY_VENDOR','PREPARING'].includes(o.status)).slice(0,3).map(order=><OrderCard key={order.id} order={order} busy={p.busyId===order.id} colors={c} onAction={p.onOrderAction} onVerifyPickup={p.onVerifyPickup} onCancel={p.onCancelOrder}/>)}{!p.orders.some(o=>['CONFIRMED','ACCEPTED_BY_VENDOR','PREPARING'].includes(o.status))&&<Empty title="You're all caught up" body="New store orders will appear here." c={c}/>}</>}
+    {tab==='overview'&&<><Heading eyebrow="STORE OPERATIONS" title="Overview" body="Manage incoming orders and your store menu." c={c}/>{p.notice?<Text style={s.success}>{p.notice}</Text>:null}{p.error?<Text accessibilityRole="alert" style={s.error}>{p.error}</Text>:null}<View style={s.hero}><Text style={s.heroTitle}>{profile?.name??'Your store'}</Text><View style={s.metrics}><Metric label="NEW" value={p.orders.filter(o=>o.status==='CONFIRMED').length} c={c}/><Metric label="PREPARING" value={p.orders.filter(o=>['ACCEPTED_BY_VENDOR','PREPARING'].includes(o.status)).length} c={c}/><Metric label="ORDERS" value={p.orders.length} c={c}/></View></View><View style={s.titleRow}><Text style={s.title}>Needs your attention</Text><Pressable accessibilityRole="button" onPress={()=>setTab('orders')}><Text style={s.link}>All orders ›</Text></Pressable></View>{p.orders.filter(o=>['CONFIRMED','ACCEPTED_BY_VENDOR','PREPARING'].includes(o.status)).slice(0,3).map(order=><OrderCard key={order.id} order={order} token={p.token} busy={p.busyId===order.id} colors={c} onAction={p.onOrderAction} onVerifyPickup={p.onVerifyPickup} onCancel={p.onCancelOrder}/>)}{!p.orders.some(o=>['CONFIRMED','ACCEPTED_BY_VENDOR','PREPARING'].includes(o.status))&&<Empty title="You're all caught up" body="New store orders will appear here." c={c}/>}</>}
     {tab==='orders'&&<>
       <View style={s.orderSegment} accessibilityRole="tablist">
         {VENDOR_ORDER_TABS.map(item=>{
@@ -130,7 +131,7 @@ export default function VendorWorkspace(p:Props){
           </View>
           <View style={s.orderCountBadge}><Ionicons name={orderTab==='incoming'?'notifications-outline':orderTab==='accepted'?'time-outline':'checkmark-circle-outline'} size={13} color={c.green}/><Text style={s.orderCountText}>{visibleTabOrders.length}</Text></View>
         </View>
-        {visibleTabOrders.map(order=><OrderCard key={order.id} order={order} busy={p.busyId===order.id} colors={c} onAction={p.onOrderAction} onVerifyPickup={p.onVerifyPickup} onCancel={p.onCancelOrder}/>)}
+        {visibleTabOrders.map(order=><OrderCard key={order.id} order={order} token={p.token} busy={p.busyId===order.id} colors={c} onAction={p.onOrderAction} onVerifyPickup={p.onVerifyPickup} onCancel={p.onCancelOrder}/>)}
       </>
       :<><Empty title={orderTab==='incoming'?'No incoming orders':orderTab==='accepted'?'No accepted orders':'No completed orders yet'} body={orderTab==='incoming'?'Paid customer orders awaiting acceptance or rejection will appear here.':orderTab==='accepted'?'Orders you accept and prepare for pickup will appear here.':'Orders delivered to customers will appear here.'} c={c}/>{p.orders.length>0&&<Pressable accessibilityRole="button" onPress={openHistory} style={s.historyLinkButton}><Ionicons name="history" size={16} color={c.green}/><Text style={s.link}>View order history ({p.orders.length})</Text></Pressable>}</>}
     </>}
@@ -234,7 +235,7 @@ export default function VendorWorkspace(p:Props){
           })}
         </ScrollView>
         {p.loading&&!p.orders.length?<ActivityIndicator style={s.loader} color={c.green}/>
-        :historyOrders.length?historyOrders.map(order=><OrderCard key={order.id} order={order} busy={p.busyId===order.id} colors={c} onAction={p.onOrderAction} onVerifyPickup={p.onVerifyPickup} onCancel={p.onCancelOrder}/>)
+        :historyOrders.length?historyOrders.map(order=><OrderCard key={order.id} order={order} token={p.token} busy={p.busyId===order.id} colors={c} onAction={p.onOrderAction} onVerifyPickup={p.onVerifyPickup} onCancel={p.onCancelOrder}/>)
         :<>
           <Empty title={p.orders.length===0?'No orders yet':'No matching orders'} body={p.orders.length===0?'Orders from customers will appear here once placed.':'Try clearing the date range or status filter to view more orders.'} c={c}/>
           {(orderPeriod!=='All time'||historyFilter!=='all')&&<Pressable accessibilityRole="button" onPress={()=>{setOrderPeriod('All time');setHistoryFilter('all');}} style={s.clearOrderFilter}><Text style={s.link}>Reset history filters</Text></Pressable>}
@@ -287,7 +288,7 @@ function ProfileAction({icon,title,onPress,c,last=false}:{icon:string;title:stri
 function Metric({label,value,c}:{label:string;value:number;c:AppColors}){return <View style={styles(c).metric}><Text style={styles(c).metricValue}>{value}</Text><Text style={styles(c).metricLabel}>{label}</Text></View>}
 function Heading({eyebrow,title,body,c,loading,onRefresh,onHistory}:{eyebrow:string;title:string;body:string;c:AppColors;loading?:boolean;onRefresh?:()=>void;onHistory?:()=>void}){const s=styles(c);return <View style={s.heading}><Text style={s.eyebrow}>{eyebrow}</Text><View style={s.headingRow}><Text style={s.headingTitle}>{title}</Text>{(onRefresh||onHistory)&&<View style={s.headingActions}>{onRefresh&&<Pressable accessibilityRole="button" accessibilityLabel="Refresh orders" disabled={loading} hitSlop={10} onPress={onRefresh} style={s.refresh}>{loading?<ActivityIndicator size="small" color={c.green}/>:<Ionicons name="refresh-outline" size={19} color={c.green}/>}</Pressable>}{onHistory&&<Pressable accessibilityRole="button" accessibilityLabel="Order history" accessibilityHint="Shows all orders ever sent to your store" hitSlop={10} onPress={onHistory} style={s.historyAction}><Ionicons name="history" size={20} color={c.green}/></Pressable>}</View>}</View><Text style={s.headingBody}>{body}</Text></View>}
 function OrderDateFilter({value,colors:c,onChange}:{value:OrderPeriod;colors:AppColors;onChange:(value:OrderPeriod)=>void}){
-  const [open,setOpen]=useState(false);const s=orderDateFilterStyles(c);
+  const insets=useSafeAreaInsets();const [open,setOpen]=useState(false);const s=orderDateFilterStyles(c);
   return <View style={s.wrap}>
     <Text style={s.label}>ORDERS BY DATE</Text>
     <Pressable accessibilityRole="button" accessibilityLabel={`Filter orders by date. Current filter: ${value}`} onPress={()=>setOpen(true)} style={s.trigger}>
@@ -297,7 +298,7 @@ function OrderDateFilter({value,colors:c,onChange}:{value:OrderPeriod;colors:App
     </Pressable>
     <Modal visible={open} transparent animationType="slide" onRequestClose={()=>setOpen(false)}>
       <Pressable style={s.backdrop} onPress={()=>setOpen(false)}>
-        <Pressable style={s.sheet} onPress={event=>event.stopPropagation()}>
+        <Pressable style={[s.sheet,{paddingBottom:Math.max(insets.bottom+vendorSpace.md,vendorSpace.xl)}]} onPress={event=>event.stopPropagation()}>
           <View style={s.handle}/>
           <View style={s.sheetHeader}>
             <View style={s.sheetCopy}><Text style={s.sheetEyebrow}>ORDER HISTORY</Text><Text style={s.sheetTitle}>Filter by date</Text></View>

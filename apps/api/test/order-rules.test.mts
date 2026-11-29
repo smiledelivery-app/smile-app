@@ -5,6 +5,7 @@ import {
   BASE_DELIVERY_FEE_MINOR,
   calculateDeliveryFeeMinor,
   calculateOrderAmounts,
+  canCustomerCancelOrder,
   canVendorTransition,
   DEFAULT_PAYMENT_FEE_SETTINGS,
   DELIVERY_FEE_PER_KM_MINOR,
@@ -24,6 +25,16 @@ test('vendor order transitions allow only the intended forward steps',()=>{
   assert.equal(canVendorTransition('PREPARING','READY_FOR_PICKUP'),true);
   assert.equal(canVendorTransition('DELIVERED','PREPARING'),false);
   assert.equal(canVendorTransition('CONFIRMED','DELIVERED'),false);
+});
+
+test('customers can cancel only before preparation starts',()=>{
+  assert.equal(canCustomerCancelOrder('PENDING_PAYMENT'),true);
+  assert.equal(canCustomerCancelOrder('PAYMENT_FAILED'),true);
+  assert.equal(canCustomerCancelOrder('CONFIRMED'),true);
+  assert.equal(canCustomerCancelOrder('ACCEPTED_BY_VENDOR'),true);
+  assert.equal(canCustomerCancelOrder('PREPARING'),false);
+  assert.equal(canCustomerCancelOrder('READY_FOR_PICKUP'),false);
+  assert.equal(canCustomerCancelOrder('RIDER_ASSIGNED'),false);
 });
 
 test('checkout uses integer minor units and calculates totals without floats',()=>{

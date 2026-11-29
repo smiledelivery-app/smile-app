@@ -9,7 +9,7 @@ import helmet from 'helmet';
 import { PrismaClient, Role, VendorStatus, OrderStatus, DeliveryStatus, RiderOfferStatus, SupportTicketCategory, SupportTicketStatus, Prisma } from '@prisma/client';
 import { createCipheriv, createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
-import { calculateDeliveryFeeMinor, calculateOrderAmounts, canVendorTransition, DEFAULT_PAYMENT_FEE_SETTINGS, resolvePaymentFeeSettings } from './order-rules.js';
+import { calculateDeliveryFeeMinor, calculateOrderAmounts, canCustomerCancelOrder, canVendorTransition, DEFAULT_PAYMENT_FEE_SETTINGS, resolvePaymentFeeSettings } from './order-rules.js';
 import { canAccessDemoFeatures, catalogSource, shouldUseMockCheckout, vendorIsOpenAfterReview } from './catalog-rules.js';
 import { distanceKm, nearestEligibleRiders, rankRidersByRoadDistance, selectGlobalDispatchRiders } from './dispatch-rules.js';
 import { drivingRoute, geocode, geocodingConfigured, GoogleMapsError, placesConfigured, resolveAddressPlace, routesConfigured, routeDistances, suggestPlaces } from './google-map-service.js';
@@ -104,6 +104,7 @@ type AuthRequest = Request & { auth?: { userId: string; roles: Role[]; demoAcces
 type RawRequest = Request & { rawBody?:Buffer };
 const emailSchema = z.string().trim().email().max(254).transform(v => v.toLowerCase());
 const passSchema = z.string().min(10).max(128);
+const loginIdentifierInput = z.string().trim().min(3).max(254);
 const phoneNumber = (raw:string) => {
   let value=raw.trim().replace(/[\s().-]/g,'');
   if(value.startsWith('00'))value=`+${value.slice(2)}`;
@@ -111,6 +112,17 @@ const phoneNumber = (raw:string) => {
   else if(/^234\d{8,13}$/.test(value))value=`+${value}`;
   return /^\+[1-9]\d{7,14}$/.test(value)?value:null;
 };
+type LoginIdentifier = { email:string } | { phone:string };
+const parseLoginIdentifier = (raw:string):LoginIdentifier|null => {
+  const email=emailSchema.safeParse(raw);
+  if(email.success)return {email:email.data};
+  const phone=phoneNumber(raw);
+  return phone?{phone}:null;
+};
+const findLoginUser = (identifier:LoginIdentifier) =>
+  'email' in identifier
+    ? prisma.user.findUnique({where:{email:identifier.email}})
+    : prisma.user.findUnique({where:{phone:identifier.phone}});
 const tokenHash = (token:string) => createHash('sha256').update(token).digest('hex');
 const cancellationLimits={CUSTOMER:3,RIDER:3,VENDOR:5} as const;
 const activeDeliveryStatuses:DeliveryStatus[]=[DeliveryStatus.ASSIGNED,DeliveryStatus.PICKED_UP];
@@ -756,18 +768,103 @@ app.post('/api/v1/auth/register/verify',async(req,res,next)=>{
 });
 
 app.post('/api/v1/auth/login', async (req,res,next) => {
-  const input = z.object({email:emailSchema,password:passSchema}).safeParse(req.body);
-  if(!input.success) return res.status(400).json({error:{code:'INVALID_INPUT',message:'Check your email and password.'}});
+  const input = z.object({identifier:loginIdentifierInput.optional(),email:emailSchema.optional(),password:passSchema})
+    .refine(value=>Boolean(value.identifier||value.email))
+    .safeParse(req.body);
+  if(!input.success) return res.status(400).json({error:{code:'INVALID_INPUT',message:'Enter your email or phone number and password.'}});
+  const identifier=parseLoginIdentifier(input.data.identifier??input.data.email!);
+  if(!identifier)return res.status(400).json({error:{code:'INVALID_INPUT',message:'Enter a valid email address or phone number.'}});
   try {
-    const user = await prisma.user.findUnique({where:{email:input.data.email}});
-    if(!user || !await verifyPassword(input.data.password,user.passwordHash)) return res.status(401).json({error:{code:'INVALID_CREDENTIALS',message:'Email or password is incorrect.'}});
+    const user = await findLoginUser(identifier);
+    if(!user || !await verifyPassword(input.data.password,user.passwordHash)) return res.status(401).json({error:{code:'INVALID_CREDENTIALS',message:'Email or phone number and password are incorrect.'}});
     const demoAccess=canAccessDemoFeatures(user.email,user.isDemo,process.env.NODE_ENV);
     const seededDemoAccount=user.email?.toLowerCase()==='smile@gmail.com'||user.email?.endsWith('.demo@makanza.example');
-    if(user.isDemo&&seededDemoAccount&&!demoAccess)return res.status(401).json({error:{code:'INVALID_CREDENTIALS',message:'Email or password is incorrect.'}});
+    if(user.isDemo&&seededDemoAccount&&!demoAccess)return res.status(401).json({error:{code:'INVALID_CREDENTIALS',message:'Email or phone number and password are incorrect.'}});
     const token = randomBytes(32).toString('base64url'); const expiresAt = new Date(Date.now()+30*24*60*60_000);
     await prisma.session.create({data:{userId:user.id,tokenHash:tokenHash(token),expiresAt}});
     return res.json({data:{token,expiresAt,user:{id:user.id,name:user.name,email:user.email,phone:user.phone,roles:user.roles,isDemo:demoAccess}}});
   } catch(error) { return next(error); }
+});
+
+const loginOtpAcknowledgement = {
+  message: 'If your account is set up for WhatsApp sign-in, a code has been sent to its phone number.',
+};
+
+app.post('/api/v1/auth/login/otp/request',async(req,res,next)=>{
+  const input=z.object({identifier:loginIdentifierInput}).safeParse(req.body);
+  if(!input.success)return res.status(400).json({error:{code:'INVALID_INPUT',message:'Enter your email address or phone number.'}});
+  const identifier=parseLoginIdentifier(input.data.identifier);
+  if(!identifier)return res.status(400).json({error:{code:'INVALID_INPUT',message:'Enter a valid email address or phone number.'}});
+  try{
+    await prisma.pendingPhoneLogin.deleteMany({where:{expiresAt:{lt:new Date()}}});
+    const user=await findLoginUser(identifier);
+    if(!user||!user.roles.includes(Role.CUSTOMER)||!user.phone)return res.status(202).json({data:loginOtpAcknowledgement});
+    const phone=phoneNumber(user.phone);
+    if(!phone)return res.status(202).json({data:loginOtpAcknowledgement});
+    const now=new Date();
+    const existing=await prisma.pendingPhoneLogin.findUnique({where:{userId:user.id}});
+    if(existing&&existing.expiresAt>now&&now.getTime()-existing.lastSentAt.getTime()<60_000){
+      return res.status(202).json({data:loginOtpAcknowledgement});
+    }
+    const sent=await sendPhoneVerification(phone,'whatsapp');
+    await prisma.pendingPhoneLogin.upsert({
+      where:{userId:user.id},
+      update:{phone,providerPinId:sent.pinId,attempts:0,expiresAt:new Date(now.getTime()+PHONE_VERIFICATION_EXPIRY_MINUTES*60_000),lastSentAt:now},
+      create:{userId:user.id,phone,providerPinId:sent.pinId,expiresAt:new Date(now.getTime()+PHONE_VERIFICATION_EXPIRY_MINUTES*60_000),lastSentAt:now},
+    });
+    return res.status(202).json({data:loginOtpAcknowledgement});
+  }catch(error){
+    if(error instanceof PhoneVerificationError)return res.status(error.status).json({error:{code:'WHATSAPP_SIGN_IN_UNAVAILABLE',message:error.message}});
+    return next(error);
+  }
+});
+
+app.post('/api/v1/auth/login/otp/verify',async(req,res,next)=>{
+  const input=z.object({identifier:loginIdentifierInput,code:z.string().regex(/^\d{4,10}$/)}).safeParse(req.body);
+  if(!input.success)return res.status(400).json({error:{code:'INVALID_VERIFICATION',message:'Enter your account email or phone number and the verification code.'}});
+  const identifier=parseLoginIdentifier(input.data.identifier);
+  if(!identifier)return res.status(400).json({error:{code:'INVALID_INPUT',message:'Enter a valid email address or phone number.'}});
+  try{
+    const user=await findLoginUser(identifier);
+    if(!user||!user.roles.includes(Role.CUSTOMER)||!user.phone)return res.status(401).json({error:{code:'INVALID_LOGIN_CODE',message:'That code is incorrect or expired. Request a new code or use password sign-in.'}});
+    const demoAccess=canAccessDemoFeatures(user.email,user.isDemo,process.env.NODE_ENV);
+    const seededDemoAccount=user.email?.toLowerCase()==='smile@gmail.com'||user.email?.endsWith('.demo@makanza.example');
+    if(user.isDemo&&seededDemoAccount&&!demoAccess)return res.status(401).json({error:{code:'INVALID_LOGIN_CODE',message:'That code is incorrect or expired. Request a new code or use password sign-in.'}});
+    const phone=phoneNumber(user.phone);
+    const challenge=await prisma.pendingPhoneLogin.findUnique({where:{userId:user.id}});
+    const now=new Date();
+    if(!phone||!challenge||challenge.phone!==phone||challenge.expiresAt<=now){
+      if(challenge&&challenge.expiresAt<=now)await prisma.pendingPhoneLogin.deleteMany({where:{id:challenge.id}});
+      return res.status(401).json({error:{code:'INVALID_LOGIN_CODE',message:'That code is incorrect or expired. Request a new code or use password sign-in.'}});
+    }
+    if(challenge.attempts>=5)return res.status(429).json({error:{code:'LOGIN_CODE_ATTEMPTS_EXCEEDED',message:'Too many incorrect codes. Request a new WhatsApp code.'}});
+    const attempt=await prisma.pendingPhoneLogin.updateMany({
+      where:{id:challenge.id,attempts:{lt:5},expiresAt:{gt:now}},
+      data:{attempts:{increment:1}},
+    });
+    if(!attempt.count)return res.status(429).json({error:{code:'LOGIN_CODE_ATTEMPTS_EXCEEDED',message:'Too many incorrect codes. Request a new WhatsApp code.'}});
+    if(!await checkPhoneVerification(challenge.providerPinId,phone,input.data.code)){
+      return res.status(401).json({error:{code:'INVALID_LOGIN_CODE',message:'That code is incorrect or expired. Request a new code or use password sign-in.'}});
+    }
+    const result=await prisma.$transaction(async tx=>{
+      const consumed=await tx.pendingPhoneLogin.deleteMany({where:{id:challenge.id,userId:user.id,phone}});
+      if(!consumed.count)throw new Error('LOGIN_CHALLENGE_USED');
+      const current=await tx.user.findUnique({where:{id:user.id}});
+      if(!current||current.phone!==phone)throw new Error('LOGIN_CHALLENGE_STALE');
+      const token=randomBytes(32).toString('base64url');
+      const expiresAt=new Date(Date.now()+30*24*60*60_000);
+      await tx.session.create({data:{userId:current.id,tokenHash:tokenHash(token),expiresAt}});
+      if(!current.phoneVerifiedAt)await tx.user.update({where:{id:current.id},data:{phoneVerifiedAt:new Date()}});
+      return{token,expiresAt,user:{id:current.id,name:current.name,email:current.email,phone:current.phone,roles:current.roles,isDemo:demoAccess}};
+    });
+    return res.json({data:result});
+  }catch(error){
+    if(error instanceof Error&&(error.message==='LOGIN_CHALLENGE_USED'||error.message==='LOGIN_CHALLENGE_STALE')){
+      return res.status(401).json({error:{code:'INVALID_LOGIN_CODE',message:'That code is incorrect or expired. Request a new code or use password sign-in.'}});
+    }
+    if(error instanceof PhoneVerificationError)return res.status(error.status).json({error:{code:'WHATSAPP_SIGN_IN_UNAVAILABLE',message:error.message}});
+    return next(error);
+  }
 });
 app.get('/api/v1/auth/me',requireUser,(req:AuthRequest,res) => res.json({data:{userId:req.auth!.userId,roles:req.auth!.roles,isDemo:req.auth!.demoAccess}}));
 app.get('/api/v1/auth/profile',requireUser,async(req:AuthRequest,res,next)=>{
@@ -1100,6 +1197,28 @@ app.get('/api/v1/rider/deliveries/:deliveryId/route',requireUser,requireRole(Rol
     return next(error);
   }
 });
+app.get('/api/v1/orders/:orderId/tracking/route',requireUser,requireRole(Role.CUSTOMER),async(req:AuthRequest,res,next)=>{
+  try{
+    const order=await prisma.order.findFirst({where:{id:routeParam(req,'orderId'),customerId:req.auth!.userId},select:{id:true,vendor:{select:{id:true,address:true,latitude:true,longitude:true,geocodedAt:true}},address:{select:{id:true,line1:true,city:true,latitude:true,longitude:true,geocodedAt:true}},delivery:{select:{id:true,status:true,assignedRiderId:true,assignedRider:{select:{location:{select:{latitude:true,longitude:true,updatedAt:true}}}}}}}});
+    if(!order)return res.status(404).json({error:{code:'ORDER_NOT_FOUND',message:'This order was not found.'}});
+    const delivery=order.delivery;
+    if(!delivery||!delivery.assignedRiderId||!activeDeliveryStatuses.includes(delivery.status))return res.status(409).json({error:{code:'TRACKING_UNAVAILABLE',message:'A live route is available after a rider is assigned.'}});
+    const location=delivery.assignedRider?.location;
+    if(!location||location.updatedAt<new Date(Date.now()-10*60_000))return res.status(409).json({error:{code:'LOCATION_REQUIRED',message:'A recent rider location is required to calculate the route.'}});
+    const origin={latitude:Number(location.latitude),longitude:Number(location.longitude)};
+    const isPickup=delivery.status===DeliveryStatus.ASSIGNED;
+    const destination=isPickup
+      ?await freshVendorCoordinates(order.vendor)
+      :order.address?await freshAddressCoordinates(order.address):null;
+    if(!destination)return res.status(409).json({error:{code:'DESTINATION_COORDINATES_UNAVAILABLE',message:'A map pin is not available for this stop yet.'}});
+    if(!mappingConfigured('routes'))return res.status(503).json({error:{code:'MAPS_NOT_CONFIGURED',message:'Google Maps Routes API is not configured.'}});
+    const route=await drivingRoute(origin,destination);
+    return res.json({data:{deliveryId:delivery.id,leg:isPickup?'PICKUP':'DROPOFF',origin,destination,distanceMeters:route.distanceMeters,durationSeconds:route.durationSeconds,encodedPolyline:route.encodedPolyline,provider:'google'}});
+  }catch(error){
+    if(error instanceof GoogleMapsError)return res.status(502).json({error:{code:'ROUTE_UNAVAILABLE',message:'Google Maps could not calculate this route. Try again.'}});
+    return next(error);
+  }
+});
 app.post('/api/v1/rider/deliveries/:deliveryId/complete',requireUser,requireRole(Role.RIDER),async(req:AuthRequest,res,next)=>{
   const input=z.object({code:z.string().regex(/^\d{6}$/)}).safeParse(req.body);if(!input.success)return res.status(400).json({error:{code:'INVALID_DELIVERY_CODE',message:'Enter the 6 digit code from the customer.'}});
   try{
@@ -1143,9 +1262,12 @@ app.get('/api/v1/notifications',requireUser,async(req:AuthRequest,res,next)=>{
       prisma.notification.count({where:{userId:req.auth!.userId,readAt:null}}),
     ]);
     const orderIds=[...new Set(items.flatMap(item=>item.orderId?[item.orderId]:[]))];
-    const orders=orderIds.length?await prisma.order.findMany({where:{id:{in:orderIds}},select:{id:true,displayNumber:true}}):[];
-    const displayById=new Map(orders.map(order=>[order.id,order.displayNumber]));
-    return res.json({data:{items:items.map(item=>({...item,displayNumber:item.orderId?displayById.get(item.orderId)??null:null})),unreadCount}});
+    const orders=orderIds.length?await prisma.order.findMany({where:{id:{in:orderIds}},select:{id:true,displayNumber:true,items:{take:1,select:{product:{select:{imageUrl:true}}}}}}):[];
+    const orderById=new Map(orders.map(order=>[order.id,order]));
+    return res.json({data:{items:items.map(item=>{
+      const order=item.orderId?orderById.get(item.orderId):undefined;
+      return {...item,displayNumber:order?.displayNumber??null,orderImageUrl:order?.items[0]?.product.imageUrl??null};
+    }),unreadCount}});
   }catch(error){return next(error);}
 });
 app.patch('/api/v1/notifications/:notificationId/read',requireUser,async(req:AuthRequest,res,next)=>{
@@ -1184,6 +1306,13 @@ app.delete('/api/v1/notifications/devices',requireUser,async(req:AuthRequest,res
   if(!input.success)return res.status(400).json({error:{code:'INVALID_PUSH_DEVICE',message:'The push token is invalid.'}});
   try{
     await prisma.pushDevice.deleteMany({where:{userId:req.auth!.userId,token:input.data.token}});
+    return res.status(204).end();
+  }catch(error){return next(error);}
+});
+app.delete('/api/v1/notifications/:notificationId',requireUser,async(req:AuthRequest,res,next)=>{
+  try{
+    const deleted=await prisma.notification.deleteMany({where:{id:routeParam(req,'notificationId'),userId:req.auth!.userId}});
+    if(!deleted.count)return res.status(404).json({error:{code:'NOTIFICATION_NOT_FOUND',message:'Notification not found.'}});
     return res.status(204).end();
   }catch(error){return next(error);}
 });
@@ -1239,7 +1368,7 @@ app.get('/api/v1/vendors',optionalUser,async (req:AuthRequest,res,next) => {
       if(input.data.category)where.products={some:{...availableProducts,category:{contains:input.data.category,mode:'insensitive'}}};
       return where;
     };
-    const select={id:true,name:true,address:true,logoUrl:true,coverImageUrl:true,isOpen:true,isDemo:true,latitude:true,longitude:true,products:{where:{available:true},select:{category:true,imageUrl:true},take:1}} as const;
+    const select={id:true,name:true,description:true,address:true,logoUrl:true,coverImageUrl:true,isOpen:true,isDemo:true,latitude:true,longitude:true,products:{where:{available:true},select:{category:true,imageUrl:true},take:1}} as const;
     const source = catalogSource(req.auth?.demoAccess===true);
     const [rows, paymentSettings] = await Promise.all([
       source==='database'?prisma.vendor.findMany({where:buildWhere(false),orderBy:{name:'asc'},take:50,select}):prisma.vendor.findMany({where:buildWhere(true),orderBy:{name:'asc'},take:50,select}),
@@ -1251,7 +1380,7 @@ app.get('/api/v1/vendors',optionalUser,async (req:AuthRequest,res,next) => {
       const vLng=v.longitude===null?null:Number(v.longitude);
       const estimatedMeters=hasOrigin&&vLat!==null&&vLng!==null?Math.round(distanceKm(input.data.latitude!,input.data.longitude!,vLat,vLng)*1000):null;
       const feeMinor=estimatedMeters===null?paymentSettings.baseDeliveryFeeMinor:calculateDeliveryFeeMinor(estimatedMeters,paymentSettings);
-      return {id:v.id,name:v.name,cuisine:v.products[0]?.category??'Local store',neighborhood:v.address,eta:'Estimate at checkout',fee:Math.round(feeMinor/100),rating:null,image:v.coverImageUrl??v.logoUrl??v.products[0]?.imageUrl??'',open:v.isOpen,demo:v.isDemo,latitude:vLat,longitude:vLng};
+      return {id:v.id,name:v.name,description:v.description,cuisine:v.products[0]?.category??'Local store',neighborhood:v.address,eta:'Estimate at checkout',fee:Math.round(feeMinor/100),rating:null,image:v.coverImageUrl??v.logoUrl??v.products[0]?.imageUrl??'',open:v.isOpen,demo:v.isDemo,latitude:vLat,longitude:vLng};
     });
     return res.json({data,meta:{source,total:data.length}});
   } catch(error) { return next(error); }
@@ -1703,7 +1832,7 @@ async function cancelOrderForRole(orderId:string,userId:string,role:Cancellation
   const order=await prisma.order.findFirst({where:{...(role==='RIDER'?{delivery:{is:{id:orderId,assignedRiderId:rider!.id}}}:{id:orderId}),...(role==='CUSTOMER'?{customerId:userId}:{}),...(owner?{vendorId:owner.id}:{})},include:{items:{select:{productId:true,quantity:true}},delivery:{select:{id:true,status:true,assignedRiderId:true,assignedRider:{select:{userId:true}}}}}});
   if(!order)throw Object.assign(new Error('This order was not found or is not assigned to you.'),{status:404,code:'ORDER_NOT_FOUND'});
   const cancellableStatuses:OrderStatus[]=[OrderStatus.PENDING_PAYMENT,OrderStatus.PAYMENT_FAILED,OrderStatus.CONFIRMED,OrderStatus.ACCEPTED_BY_VENDOR,OrderStatus.PREPARING,OrderStatus.READY_FOR_PICKUP,OrderStatus.RIDER_ASSIGNED,OrderStatus.PICKED_UP];
-  if(!cancellableStatuses.includes(order.status))throw Object.assign(new Error('This order can no longer be cancelled.'),{status:409,code:'ORDER_NOT_CANCELLABLE'});
+  if(role==='CUSTOMER'?!canCustomerCancelOrder(order.status):!cancellableStatuses.includes(order.status))throw Object.assign(new Error('This order can no longer be cancelled.'),{status:409,code:'ORDER_NOT_CANCELLABLE'});
   if(role!=='RIDER'&&order.status===OrderStatus.PICKED_UP)throw Object.assign(new Error('The order can no longer be cancelled after rider pickup.'),{status:409,code:'ORDER_NOT_CANCELLABLE'});
   if(role==='RIDER'&&(!order.delivery||!activeDeliveryStatuses.includes(order.delivery.status)))throw Object.assign(new Error('Only an active delivery assigned to you can be cancelled.'),{status:409,code:'DELIVERY_NOT_CANCELLABLE'});
   const range=nigeriaDayRange();
@@ -1748,7 +1877,7 @@ app.post('/api/v1/rider/deliveries/:deliveryId/cancel',requireUser,requireRole(R
 
 app.get('/api/v1/orders',requireUser,requireRole(Role.CUSTOMER),async (req:AuthRequest,res,next) => {
   try {
-    const rows=await prisma.order.findMany({where:{customerId:req.auth!.userId},orderBy:{createdAt:'desc'},take:50,include:{items:{include:{addons:true}},vendor:{select:{id:true,name:true}},events:{select:{id:true,status:true,note:true,createdAt:true},orderBy:{createdAt:'asc'}},delivery:{include:{assignedRider:{include:{user:{select:{name:true,phone:true}}}}}}}});
+    const rows=await prisma.order.findMany({where:{customerId:req.auth!.userId},orderBy:{createdAt:'desc'},take:50,include:{items:{include:{addons:true,product:{select:{imageUrl:true}}}},vendor:{select:{id:true,name:true}},events:{select:{id:true,status:true,note:true,createdAt:true},orderBy:{createdAt:'asc'}},delivery:{include:{assignedRider:{include:{user:{select:{name:true,phone:true}}}}}}}});
     const hasProofSecret=Boolean(deliveryProofSecret());
     const data=rows.map(({delivery,...order})=>{const riderVisible=Boolean(delivery?.assignedRiderId&&activeDeliveryStatuses.includes(delivery.status));return{...order,delivery:delivery?{status:delivery.status,assignedAt:delivery.assignedAt,riderName:riderVisible?delivery.assignedRider?.user.name??null:null,riderPhone:riderVisible?delivery.assignedRider?.user.phone??null:null,riderVehicleType:riderVisible?delivery.assignedRider?.vehicleType??null:null}:null,deliveryCode:hasProofSecret&&delivery?.assignedRiderId&&activeDeliveryStatuses.includes(delivery.status)?deliveryOtp(delivery.id,delivery.assignedRiderId):null};});
     return res.json({data});
@@ -1789,6 +1918,30 @@ app.get('/api/v1/vendor/orders',requireUser,requireRole(Role.VENDOR),async (req:
     const data=rows.map(({delivery,...order})=>({...order,delivery:delivery?{status:delivery.status,assignedAt:delivery.assignedAt,riderName:delivery.assignedRider?.user.name??null,pickupVerified:delivery.pickupVerifiedAt!==null}:null}));
     return res.json({data});
   } catch(error) { return next(error); }
+});
+app.get('/api/v1/vendor/orders/:orderId/route',requireUser,requireRole(Role.VENDOR),async(req:AuthRequest,res,next)=>{
+  try{
+    const vendor=await prisma.vendor.findFirst({where:{ownerId:req.auth!.userId,status:VendorStatus.APPROVED},select:{id:true}});
+    if(!vendor)return res.status(403).json({error:{code:'VENDOR_NOT_APPROVED',message:'An approved vendor account is required.'}});
+    const order=await prisma.order.findFirst({where:{id:routeParam(req,'orderId'),vendorId:vendor.id},select:{vendor:{select:{id:true,address:true,latitude:true,longitude:true,geocodedAt:true}},address:{select:{id:true,line1:true,city:true,latitude:true,longitude:true,geocodedAt:true}},delivery:{select:{id:true,status:true,assignedRiderId:true,assignedRider:{select:{location:{select:{latitude:true,longitude:true,updatedAt:true}}}}}}}});
+    if(!order)return res.status(404).json({error:{code:'ORDER_NOT_FOUND',message:'Order not found.'}});
+    const delivery=order.delivery;
+    if(!delivery||!delivery.assignedRiderId||!activeDeliveryStatuses.includes(delivery.status))return res.status(409).json({error:{code:'TRACKING_UNAVAILABLE',message:'A live route is available after a rider is assigned.'}});
+    const location=delivery.assignedRider?.location;
+    if(!location||location.updatedAt<new Date(Date.now()-10*60_000))return res.status(409).json({error:{code:'LOCATION_REQUIRED',message:'A recent rider location is required to calculate the route.'}});
+    const origin={latitude:Number(location.latitude),longitude:Number(location.longitude)};
+    const isPickup=delivery.status===DeliveryStatus.ASSIGNED;
+    const destination=isPickup
+      ?await freshVendorCoordinates(order.vendor)
+      :order.address?await freshAddressCoordinates(order.address):null;
+    if(!destination)return res.status(409).json({error:{code:'DESTINATION_COORDINATES_UNAVAILABLE',message:'A map pin is not available for this stop yet.'}});
+    if(!mappingConfigured('routes'))return res.status(503).json({error:{code:'MAPS_NOT_CONFIGURED',message:'Google Maps Routes API is not configured.'}});
+    const route=await drivingRoute(origin,destination);
+    return res.json({data:{deliveryId:delivery.id,leg:isPickup?'PICKUP':'DROPOFF',origin,destination,distanceMeters:route.distanceMeters,durationSeconds:route.durationSeconds,encodedPolyline:route.encodedPolyline,provider:'google'}});
+  }catch(error){
+    if(error instanceof GoogleMapsError)return res.status(502).json({error:{code:'ROUTE_UNAVAILABLE',message:'Google Maps could not calculate this route. Try again.'}});
+    return next(error);
+  }
 });
 
 app.post('/api/v1/vendor/orders/:orderId/pickup',requireUser,requireRole(Role.VENDOR),async(req:AuthRequest,res,next)=>{

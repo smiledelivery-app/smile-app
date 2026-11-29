@@ -63,14 +63,15 @@ export type Session = { token:string; expiresAt:string; user:{id:string;name:str
 export function formatOrderNumber(displayNumber:number|null|undefined,id=''):string {
   return displayNumber && displayNumber>0 ? `#${String(displayNumber).padStart(9,'0')}` : id ? `#${id.slice(-8).toUpperCase()}` : '#000000000';
 }
-export type NotificationInboxItem = {id:string;title:string;body:string;type:string;orderId:string|null;displayNumber?:number|null;readAt:string|null;createdAt:string};
+export type NotificationInboxItem = {id:string;title:string;body:string;type:string;orderId:string|null;displayNumber?:number|null;orderImageUrl?:string|null;readAt:string|null;createdAt:string};
 export type NotificationInbox = {items:NotificationInboxItem[];unreadCount:number};
-export type Vendor = {id:string;name:string;cuisine:string;neighborhood:string;eta:string;fee:number;rating:number|null;image:string;open:boolean;demo:boolean;latitude?:number|null;longitude?:number|null};
+export type Vendor = {id:string;name:string;description?:string;cuisine:string;neighborhood:string;eta:string;fee:number;rating:number|null;image:string;open:boolean;demo:boolean;latitude?:number|null;longitude?:number|null};
 export type ProductAddon = {id:string;productId:string;name:string;priceMinor:number;available:boolean};
 export type Product = {id:string;name:string;description:string;category:string;priceMinor:number;imageUrl:string|null;stock:number|null;addons?:ProductAddon[]};
 export type OrderQuote = {subtotalMinor:number;deliveryFeeMinor:number;serviceFeeMinor:number;totalMinor:number;deliveryDistanceMeters:number|null};
 export type OrderItemAddon = {id:string;nameSnapshot:string;unitPriceMinor:number;quantity:number};
-export type OrderItem = {id:string;nameSnapshot:string;quantity:number;unitPriceMinor:number;addons?:OrderItemAddon[]};
+export type OrderItem = {id:string;nameSnapshot:string;quantity:number;unitPriceMinor:number;addons?:OrderItemAddon[];product?:{imageUrl:string|null}|null};
+export type DeliveryRoute = {deliveryId:string;leg:'PICKUP'|'DROPOFF';origin:{latitude:number;longitude:number};destination:{latitude:number;longitude:number};distanceMeters:number;durationSeconds:number|null;encodedPolyline:string;provider:'google'};
 export type OrderTracking = {deliveryId:string;deliveryStatus:string;vendor:{name:string;latitude:number|null;longitude:number|null};customer:{latitude:number|null;longitude:number|null};rider:{latitude:number;longitude:number;updatedAt:string}|null;riderContact?:{name:string;phone:string|null;vehicleType:string|null}|null};
 export type CustomerOrder = {id:string;displayNumber?:number|null;status:string;subtotalMinor?:number;deliveryFeeMinor?:number;serviceFeeMinor?:number;deliveryDistanceMeters?:number|null;totalMinor:number;createdAt:string;deliveryCode?:string|null;tracking?:OrderTracking|null;delivery?:{status:string;assignedAt:string|null;riderName:string|null;riderPhone?:string|null;riderVehicleType?:string|null}|null;items:OrderItem[];vendor?:{name:string};events:{id:string;status:string;createdAt:string;note?:string|null}[]};
 export type VendorOrder = {id:string;displayNumber?:number|null;status:string;subtotalMinor?:number;deliveryFeeMinor?:number;serviceFeeMinor?:number;deliveryDistanceMeters?:number|null;totalMinor:number;createdAt:string;items:OrderItem[];events:{id:string;status:string;createdAt:string}[];delivery?:{status:string;assignedAt:string|null;riderName:string|null;pickupVerified:boolean}|null};

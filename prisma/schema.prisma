@@ -101,6 +101,7 @@ model User {
   notifications Notification[]
   pushDevices PushDevice[]
   paymentSettingsUpdates PaymentSettings[]
+  pendingPhoneLogin PendingPhoneLogin?
 }
 
 model PendingPhoneSignup {
@@ -114,6 +115,20 @@ model PendingPhoneSignup {
   expiresAt    DateTime
   lastSentAt   DateTime @default(now())
   createdAt    DateTime @default(now())
+  @@index([expiresAt])
+}
+
+model PendingPhoneLogin {
+  id            String   @id @default(cuid())
+  userId        String   @unique
+  phone         String
+  providerPinId String
+  attempts      Int      @default(0)
+  expiresAt     DateTime
+  lastSentAt    DateTime @default(now())
+  createdAt     DateTime @default(now())
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  @@index([phone])
   @@index([expiresAt])
 }
 

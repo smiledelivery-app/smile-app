@@ -1,6 +1,7 @@
 import { AppText as Text } from '@makanza/mobile-ui';
 import type { OrderQuote } from '@makanza/mobile-core';
 import { Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '../components/AppIcon';
 import type { CartLine } from '../types/cart';
 import { darkColors, lightColors } from '../theme/colors';
@@ -32,15 +33,17 @@ type Props = {
 const money = (minor: number) => `₦${(minor / 100).toLocaleString('en-NG')}`;
 
 export default function CartScreen(p: Props) {
+  const insets = useSafeAreaInsets();
+  const visible = p.visible !== false;
   const colors = p.dark ? darkColors : lightColors;
   const c = customerPalette(colors);
   const s = styles(c);
   const count = p.lines.reduce((sum, line) => sum + line.quantity, 0);
 
-  if (p.visible === false) return null;
+  if (!visible) return null;
 
   return (
-    <Modal visible={p.visible !== false} transparent animationType="slide" onRequestClose={p.onClose}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={p.onClose}>
       <View style={s.overlay}>
         <Pressable accessibilityRole="button" accessibilityLabel="Dismiss cart" style={s.backdrop} onPress={p.onClose} />
         <View style={s.sheet}>
@@ -141,10 +144,6 @@ export default function CartScreen(p: Props) {
                         <Text style={s.feeText}>Service charge</Text>
                         <Text style={s.summaryValue}>{money(p.quote.serviceFeeMinor)}</Text>
                       </View>
-                      <View style={[s.summaryLine, { marginTop: 9, paddingTop: 9, borderTopWidth: 1, borderTopColor: c.border }]}>
-                        <Text style={s.summaryLabel}>Estimated total</Text>
-                        <Text style={s.summaryValue}>{money(p.quote.totalMinor)}</Text>
-                      </View>
                     </>
                   ) : (
                     <View style={s.feeNote}>
@@ -178,21 +177,30 @@ export default function CartScreen(p: Props) {
                   </View>
                 ) : null}
 
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={p.busy}
-                  onPress={p.pendingPayment ? p.onContinuePayment : p.hasPinnedLocation ? (p.hasAccount ? p.onPlaceOrder : p.onSignIn) : p.onPickAddress}
-                  style={({ pressed }) => [s.checkout, p.busy && s.disabled, pressed && !p.busy && s.pressed]}
-                >
-                  <Text style={s.checkoutText}>
-                    {p.busy ? 'Processing…' : p.pendingPayment ? 'Continue to payment' : !p.hasPinnedLocation ? 'Choose delivery location' : p.hasAccount ? 'Review and place order' : 'Sign in to continue'}
-                  </Text>
-                  <Ionicons name="arrow-forward" size={19} color="white" />
-                </Pressable>
-                <Text style={s.note}>{p.demoMode ? 'Development checkout is isolated and does not charge money.' : 'Pay securely with your Smile wallet or Paystack.'}</Text>
               </>
             )}
           </ScrollView>
+          {p.lines.length > 0 && <View style={[s.checkoutFooter, { paddingBottom: Math.max(insets.bottom, Platform.OS === 'ios' ? 12 : 8) }]}>
+            <View style={s.footerTotal}>
+              <View style={s.footerTotalCopy}>
+                <Text style={s.footerLabel}>{p.quote ? 'Estimated total' : 'Items subtotal'}</Text>
+                {!p.quote && <Text style={s.footerHint}>{p.quoteLoading ? 'Calculating delivery and service fees…' : 'Delivery and service fees confirmed before payment'}</Text>}
+              </View>
+              <Text style={s.footerAmount}>{money(p.quote?.totalMinor ?? p.subtotal)}</Text>
+            </View>
+            <Pressable
+              accessibilityRole="button"
+              disabled={p.busy}
+              onPress={p.pendingPayment ? p.onContinuePayment : p.hasPinnedLocation ? (p.hasAccount ? p.onPlaceOrder : p.onSignIn) : p.onPickAddress}
+              style={({ pressed }) => [s.checkout, p.busy && s.disabled, pressed && !p.busy && s.pressed]}
+            >
+              <Text style={s.checkoutText}>
+                {p.busy ? 'Processing…' : p.pendingPayment ? 'Continue to payment' : !p.hasPinnedLocation ? 'Choose delivery location' : p.hasAccount ? 'Review and place order' : 'Sign in to continue'}
+              </Text>
+              <Ionicons name="arrow-forward" size={19} color="white" />
+            </Pressable>
+            <Text style={s.note}>{p.demoMode ? 'Development checkout is isolated and does not charge money.' : 'Pay securely with your Smile wallet or Paystack.'}</Text>
+          </View>}
         </View>
       </View>
     </Modal>
@@ -206,14 +214,14 @@ const styles = (c: ReturnType<typeof customerPalette>) => StyleSheet.create({
     justifyContent: 'flex-end',
   },
   backdrop: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
   },
   sheet: {
     height: '88%',
     maxHeight: '92%',
     borderTopLeftRadius: customerRadius.xl,
     borderTopRightRadius: customerRadius.xl,
-    backgroundColor: c.canvas,
+    backgroundColor: c.surface,
     overflow: 'hidden',
     shadowColor: '#000',
     shadowOffset: { width: 0, height: -4 },
@@ -238,7 +246,7 @@ const styles = (c: ReturnType<typeof customerPalette>) => StyleSheet.create({
     paddingVertical: 12,
     borderBottomWidth: 1,
     borderBottomColor: c.border,
-    backgroundColor: c.canvas,
+    backgroundColor: c.surface,
   },
   modalHeaderLeft: {
     flexDirection: 'row',
@@ -278,7 +286,7 @@ const styles = (c: ReturnType<typeof customerPalette>) => StyleSheet.create({
   page: {
     paddingHorizontal: customerSpace.lg,
     paddingTop: customerSpace.lg,
-    paddingBottom: Platform.OS === 'ios' ? 36 : 24,
+    paddingBottom: customerSpace.md,
   },
   empty: {
     flex: 1,
@@ -571,6 +579,38 @@ const styles = (c: ReturnType<typeof customerPalette>) => StyleSheet.create({
     borderRadius: customerRadius.md,
     backgroundColor: c.primary,
     marginTop: 16,
+  },
+  checkoutFooter: {
+    paddingHorizontal: customerSpace.lg,
+    paddingTop: customerSpace.md,
+    borderTopWidth: 1,
+    borderTopColor: c.border,
+    backgroundColor: c.surface,
+  },
+  footerTotal: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: customerSpace.md,
+  },
+  footerTotalCopy: {
+    flex: 1,
+  },
+  footerLabel: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: c.muted,
+  },
+  footerHint: {
+    fontSize: 9,
+    lineHeight: 13,
+    color: c.muted,
+    marginTop: 3,
+  },
+  footerAmount: {
+    fontSize: 20,
+    fontWeight: '900',
+    color: c.ink,
   },
   checkoutText: {
     fontSize: 13,

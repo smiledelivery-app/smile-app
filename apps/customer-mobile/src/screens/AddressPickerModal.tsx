@@ -4,7 +4,7 @@ import { ApiError } from '@makanza/mobile-core';
 import * as Location from 'expo-location';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '../components/AppIcon';
 import { api } from '../services/api';
 import type { AppColors } from '../theme/colors';
@@ -20,6 +20,7 @@ const quickLabels = ['Home', 'Work', "Mum's place", 'Other'];
 const hasPin = (place: SavedAddress) => place.latitude !== null && place.longitude !== null;
 
 export default function AddressPickerModal({ visible, token, colors: c, manageMode = false, onClose, onSelect, onSignIn }: Props) {
+  const insets = useSafeAreaInsets();
   const [places, setPlaces] = useState<SavedAddress[]>([]);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -274,7 +275,7 @@ export default function AddressPickerModal({ visible, token, colors: c, manageMo
     {formOpen ? <SafeAreaView style={s.fullScreen}>
       <View style={s.formHeader}>
         <Pressable accessibilityRole="button" accessibilityLabel="Back to saved places" onPress={() => setFormOpen(false)} style={s.iconButton}>
-          <Ionicons name="chevron-back" size={22} color={c.ink}/>
+          <Ionicons name="arrow-back" size={22} color={c.ink}/>
         </Pressable>
         <View style={s.formHeaderCopy}>
           <Text style={s.kicker}>DELIVERY LOCATION</Text>
@@ -359,7 +360,7 @@ export default function AddressPickerModal({ visible, token, colors: c, manageMo
         </Pressable>
       </View>
     </SafeAreaView> : <View style={s.backdrop}>
-      <View style={s.sheet}>
+      <View style={[s.sheet, { paddingBottom: Math.max(insets.bottom + customerSpace.lg, customerSpace.xl) }]}>
         <View style={s.grabber}/>
         <View style={s.header}>
           <View style={s.headerCopy}>
@@ -367,8 +368,8 @@ export default function AddressPickerModal({ visible, token, colors: c, manageMo
             <Text style={s.title}>{manageMode ? 'Saved addresses' : 'Where should we deliver?'}</Text>
             <Text style={s.headerSub}>{manageMode ? 'Manage your saved places' : 'Choose a saved place or set a new pinned location'}</Text>
           </View>
-          <Pressable accessibilityRole="button" accessibilityLabel="Close address picker" onPress={onClose} style={s.iconButton}>
-            <Ionicons name="close" size={22} color={c.ink}/>
+          <Pressable accessibilityRole="button" accessibilityLabel={manageMode ? 'Back to profile' : 'Close address picker'} onPress={onClose} style={s.iconButton}>
+            <Ionicons name={manageMode ? 'arrow-back' : 'close'} size={22} color={c.ink}/>
           </Pressable>
         </View>
         {!manageMode && <Pressable disabled={saving} onPress={() => void useCurrentLocation()} style={s.current}>

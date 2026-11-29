@@ -1,37 +1,40 @@
 import { AppText as Text } from '@makanza/mobile-ui';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from 'react-native';
-import type { RiderDelivery } from '@makanza/mobile-core';
+import type { DeliveryRoute, RiderDelivery } from '@makanza/mobile-core';
 import { api } from '../services/api';
 import type { AppColors } from '../theme/colors';
 
-type Coordinate = { latitude: number; longitude: number };
-type RouteData = { deliveryId: string; leg: 'PICKUP' | 'DROPOFF'; origin: Coordinate; destination: Coordinate; distanceMeters: number; durationSeconds: number | null; encodedPolyline: string; provider: 'google' };
-const coord = (latitude: number | string | null | undefined, longitude: number | string | null | undefined): Coordinate | null => {
-  if (latitude === null || latitude === undefined || longitude === null || longitude === undefined) return null;
-  const point = { latitude: Number(latitude), longitude: Number(longitude) };
-  return Number.isFinite(point.latitude) && Number.isFinite(point.longitude) ? point : null;
-};
-
-export default function DeliveryMap({ delivery, token, colors: c }: { delivery: RiderDelivery; token: string; colors: AppColors }) {
-  const [route, setRoute] = useState<RouteData | null>(null);
+function ActiveDeliveryRouteMap({ routeUrl, status, token, colors: c }: { routeUrl: string; status: string; token: string; colors: AppColors }) {
+  const [route, setRoute] = useState<DeliveryRoute | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
-  const vendorPoint = coord(delivery.order.vendor.latitude, delivery.order.vendor.longitude);
-  const customerPoint = coord(delivery.order.address?.latitude, delivery.order.address?.longitude);
-  const destination = route?.destination ?? (delivery.status === 'PICKED_UP' ? customerPoint : vendorPoint);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     setError('');
     setRoute(null);
-    api.get<RouteData>(`/rider/deliveries/${encodeURIComponent(delivery.id)}/route`, token)
-      .then(result => { if (active) setRoute(result); })
-      .catch(reason => { if (active) setError(reason instanceof Error ? reason.message : 'Route details are unavailable.'); })
-      .finally(() => { if (active) setLoading(false); });
-    return () => { active = false; };
-  }, [delivery.id, delivery.status, token]);
+    const refresh = async () => {
+      try {
+        const result = await api.get<DeliveryRoute>(routeUrl, token);
+        if (active) { setRoute(result); setError(''); }
+      } catch (reason) {
+        if (active) {
+          setRoute(null);
+          setError(reason instanceof Error ? reason.message : 'Route details are unavailable.');
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    void refresh();
+    const timer = setInterval(() => void refresh(), 60000);
+    return () => { active = false; clearInterval(timer); };
+  }, [routeUrl, status, token]);
+
+  const destination = route?.destination;
+  const leg = route?.leg ?? (status === 'PICKED_UP' ? 'DROPOFF' : 'PICKUP');
 
   return <View style={[styles.wrap, { backgroundColor: c.cream, borderColor: c.line }]}>
     <View style={styles.mapFallback}>
@@ -40,13 +43,21 @@ export default function DeliveryMap({ delivery, token, colors: c }: { delivery: 
     </View>
     <View style={styles.routeMeta}>
       <View style={styles.routeCopy}>
-        <Text style={[styles.leg, { color: c.green }]}>{route?.leg === 'DROPOFF' || delivery.status === 'PICKED_UP' ? 'TO CUSTOMER' : 'TO PICKUP'}</Text>
+        <Text style={[styles.leg, { color: c.green }]}>{leg === 'DROPOFF' ? 'TO CUSTOMER' : 'TO PICKUP'}</Text>
         <Text style={[styles.distance, { color: c.ink }]}>{route ? `${(route.distanceMeters / 1000).toFixed(1)} km · ${route.durationSeconds === null ? 'ETA unavailable' : `${Math.max(1, Math.round(route.durationSeconds / 60))} min`}` : loading ? 'Calculating Google route…' : error || 'Route details unavailable.'}</Text>
       </View>
       {destination && <Pressable accessibilityRole="button" onPress={() => void Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${destination.latitude},${destination.longitude}&travelmode=driving`)} style={[styles.navigate, { backgroundColor: c.green }]}><Text style={styles.navigateText}>Navigate</Text></Pressable>}
     </View>
     {loading && <ActivityIndicator style={styles.loader} color={c.green}/>}
   </View>;
+}
+
+export default function DeliveryMap({ delivery, token, colors }: { delivery: RiderDelivery; token: string; colors: AppColors }) {
+  return <ActiveDeliveryRouteMap routeUrl={`/rider/deliveries/${encodeURIComponent(delivery.id)}/route`} status={delivery.status} token={token} colors={colors} />;
+}
+
+export function VendorDeliveryRouteMap({ orderId, status, token, colors }: { orderId: string; status: string; token: string; colors: AppColors }) {
+  return <ActiveDeliveryRouteMap routeUrl={`/vendor/orders/${encodeURIComponent(orderId)}/route`} status={status} token={token} colors={colors} />;
 }
 
 const styles = StyleSheet.create({

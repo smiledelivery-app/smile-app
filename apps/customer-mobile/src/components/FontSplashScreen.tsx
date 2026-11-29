@@ -40,7 +40,7 @@ export default function FontSplashScreen() {
 }
 
 const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#1d6147', alignItems: 'center', justifyContent: 'center', padding: 28 },
+  screen: { flex: 1, backgroundColor: '#00666f', alignItems: 'center', justifyContent: 'center', padding: 28 },
   topLine: { position: 'absolute', top: 0, left: 28, right: 28, height: 4, backgroundColor: '#7cc7a0' },
   brandBlock: { alignItems: 'center', justifyContent: 'center' },
   brandMark: { width: 76, height: 76, marginBottom: 14 },

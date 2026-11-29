@@ -2,6 +2,7 @@ import { AppText as Text } from '@makanza/mobile-ui';
 import { CancellationReasonModal, type CancellationReason } from '@makanza/mobile-ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, BackHandler, Linking, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { RiderDelivery, RiderOffer, RiderProfile } from '@makanza/mobile-core';
 import type { AppColors } from '../theme/colors';
 import type { RiderTab } from './RoleTabBar';
@@ -131,6 +132,7 @@ function RiderDashboardSnapshot({activeCount,offerCount,deliveryCount,loading,on
 }
 
 function OngoingOrderCard({delivery,token,colors,busy,completionCode,onCompletionCode,onComplete,onRefresh,onCancel}:{delivery:RiderDelivery;token:string;colors:AppColors;busy:boolean;completionCode:string;onCompletionCode:(value:string)=>void;onComplete:()=>void;onRefresh:()=>void;onCancel:(reason:CancellationReason,details:string)=>void}){
+  const insets=useSafeAreaInsets();
   const [cancelOpen,setCancelOpen]=useState(false);
   const c=colors;const pickedUp=delivery.status==='PICKED_UP';const customer=delivery.order.customer;
   const callCustomer=()=>{if(customer?.phone)void Linking.openURL(`tel:${customer.phone}`).catch(()=>undefined);};
@@ -147,7 +149,7 @@ function OngoingOrderCard({delivery,token,colors,busy,completionCode,onCompletio
     <DeliveryMap delivery={delivery} token={token} colors={c}/>
     {pickedUp?<><Text style={{color:c.muted,fontSize:12,lineHeight:18}}>At handoff, ask the customer for the separate delivery code shown in their Smile app.</Text><FormField label="Customer delivery code" value={completionCode} onChangeText={onCompletionCode} placeholder="6 digit customer code" keyboardType="number-pad" dark={c.isDark}/><PrimaryButton title={busy?'Verifying…':'Verify customer code & complete'} disabled={busy||!/^\d{6}$/.test(completionCode)} onPress={onComplete}/></>:<><Text style={{color:c.muted,fontSize:12,lineHeight:18}}>Wait here for the vendor to verify your pickup code. The app will update when the vendor confirms it.</Text><Pressable accessibilityRole="button" onPress={onRefresh} style={{alignSelf:'flex-start',paddingVertical:8}}><Text style={{color:c.green,fontSize:12,fontWeight:'900'}}>Check pickup status</Text></Pressable></>}
     {['ASSIGNED','PICKED_UP'].includes(delivery.status)&&<Pressable accessibilityRole="button" onPress={()=>setCancelOpen(true)} disabled={busy} style={{alignSelf:'flex-start',paddingVertical:8}}><Text style={{color:'#a44232',fontSize:12,fontWeight:'900'}}>Cancel this delivery</Text></Pressable>}
-    <CancellationReasonModal visible={cancelOpen} role="RIDER" dark={c.isDark} busy={busy} onClose={()=>setCancelOpen(false)} onSubmit={(reason,details)=>{setCancelOpen(false);onCancel(reason,details)}}/>
+    <CancellationReasonModal visible={cancelOpen} role="RIDER" dark={c.isDark} busy={busy} bottomInset={insets.bottom} onClose={()=>setCancelOpen(false)} onSubmit={(reason,details)=>{setCancelOpen(false);onCancel(reason,details)}}/>
   </View>;
 }
 function whatsAppNumber(phone:string){let digits=phone.replace(/\D/g,'');if(digits.startsWith('0'))digits=`234${digits.slice(1)}`;return digits.length>=10?digits:'';}

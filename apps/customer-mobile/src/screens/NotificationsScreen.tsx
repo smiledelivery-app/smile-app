@@ -2,6 +2,7 @@ import { AppText as Text } from '@makanza/mobile-ui';
 import { useMemo, useState } from 'react';
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -24,6 +25,7 @@ type Props = {
   onRetry: () => void;
   onSignIn: () => void;
   onOpen: (item: NotificationInboxItem) => void;
+  onRemove: (item: NotificationInboxItem) => void;
   onReadAll: () => void;
   onBack: () => void;
 };
@@ -186,6 +188,30 @@ function getNotificationTypeStyle(
   };
 }
 
+function NotificationPreview({
+  uri,
+  typeConfig,
+}: {
+  uri?: string | null;
+  typeConfig: NotificationTypeStyle;
+}) {
+  const [failed, setFailed] = useState(false);
+  const previewStyle = {
+    width: 40,
+    height: 40,
+    borderRadius: customerRadius.sm + 2,
+    marginTop: 2,
+  };
+  if (uri && !failed) {
+    return <Image source={{ uri }} style={previewStyle} onError={() => setFailed(true)} />;
+  }
+  return (
+    <View style={[previewStyle, { backgroundColor: typeConfig.bgColor, alignItems: 'center', justifyContent: 'center' }]}>
+      <Ionicons name={typeConfig.icon} size={18} color={typeConfig.iconColor} />
+    </View>
+  );
+}
+
 export default function NotificationsScreen({
   items,
   unreadCount,
@@ -196,11 +222,12 @@ export default function NotificationsScreen({
   onRetry,
   onSignIn,
   onOpen,
+  onRemove,
   onReadAll,
   onBack,
 }: Props) {
   const p = customerPalette(c);
-  const s = styles(p, c.isDark);
+  const s = styles(p);
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
 
   // Group notifications into Today, Yesterday, and Older sections
@@ -413,17 +440,6 @@ export default function NotificationsScreen({
                 </Pressable>
               </View>
 
-              {unreadCount > 0 && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Mark all as read"
-                  onPress={onReadAll}
-                  style={({ pressed }) => [s.markAllInline, pressed && s.pressed]}
-                >
-                  <Ionicons name="checkmark" size={13} color={p.primary} />
-                  <Text style={s.markAllInlineText}>Mark all read</Text>
-                </Pressable>
-              )}
             </View>
 
             {/* Empty Unread Filter View */}
@@ -475,69 +491,43 @@ export default function NotificationsScreen({
                       const timeFormatted = formatNotificationTime(item.createdAt, section.key);
 
                       return (
-                        <Pressable
-                          key={item.id}
-                          accessibilityRole="button"
-                          accessibilityHint={
-                            item.orderId
-                              ? `Opens order ${formatOrderNumber(item.displayNumber, item.orderId)}`
-                              : 'Opens this notification'
-                          }
-                          onPress={() => onOpen(item)}
-                          style={({ pressed }) => [
-                            s.card,
-                            !isRead && s.cardUnread,
-                            pressed && s.pressed,
-                          ]}
-                        >
-                          {/* Unread Accent Indicator on Card Edge */}
-                          {!isRead && <View style={s.unreadBar} />}
-
-                          {/* Category / Type Icon */}
-                          <View style={[s.iconBox, { backgroundColor: typeConfig.bgColor }]}>
-                            <Ionicons name={typeConfig.icon} size={20} color={typeConfig.iconColor} />
-                          </View>
-
-                          {/* Notification Details */}
-                          <View style={s.cardBodyContainer}>
-                            <View style={s.cardMetaRow}>
-                              {item.orderId ? (
-                                <View style={s.orderPill}>
-                                  <Text style={s.orderPillText} numberOfLines={1}>
-                                    Order {formatOrderNumber(item.displayNumber, item.orderId)}
-                                  </Text>
-                                </View>
-                              ) : (
-                                <View style={s.typePill}>
-                                  <Text style={s.typePillText}>{typeConfig.badgeLabel}</Text>
-                                </View>
-                              )}
-
-                              <View style={s.timeRow}>
+                        <View key={item.id} style={[s.card, !isRead && s.cardUnread]}>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`${item.title}${isRead ? '' : ', unread'}`}
+                            accessibilityHint={
+                              item.orderId
+                                ? `Opens order ${formatOrderNumber(item.displayNumber, item.orderId)}`
+                                : 'Opens this notification'
+                            }
+                            onPress={() => onOpen(item)}
+                            style={({ pressed }) => [s.cardOpen, pressed && s.pressed]}
+                          >
+                            <NotificationPreview uri={item.orderImageUrl} typeConfig={typeConfig} />
+                            <View style={s.cardBodyContainer}>
+                              <View style={s.cardMetaRow}>
+                                <Text numberOfLines={1} style={s.typeLabel}>
+                                  {item.orderId
+                                    ? `Order ${formatOrderNumber(item.displayNumber, item.orderId)}`
+                                    : typeConfig.badgeLabel}
+                                </Text>
                                 <Text style={s.timestamp}>{timeFormatted}</Text>
-                                {!isRead && <View style={s.unreadDot} />}
                               </View>
+                              <Text style={[s.cardTitle, !isRead && s.cardTitleUnread]} numberOfLines={1}>
+                                {item.title}
+                              </Text>
+                              <Text style={s.cardMessage} numberOfLines={2}>{item.body}</Text>
                             </View>
-
-                            <Text
-                              style={[s.cardTitle, !isRead && s.cardTitleUnread]}
-                              numberOfLines={2}
-                            >
-                              {item.title}
-                            </Text>
-
-                            <Text style={s.cardMessage} numberOfLines={3}>
-                              {item.body}
-                            </Text>
-
-                            {item.orderId && (
-                              <View style={s.cardFooter}>
-                                <Text style={s.viewOrderLink}>Track order</Text>
-                                <Ionicons name="chevron-forward" size={13} color={p.primary} />
-                              </View>
-                            )}
-                          </View>
-                        </Pressable>
+                          </Pressable>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Delete notification: ${item.title}`}
+                            onPress={() => onRemove(item)}
+                            style={({ pressed }) => [s.deleteButton, pressed && s.pressed]}
+                          >
+                            <Ionicons name="trash-outline" size={17} color={p.danger} />
+                          </Pressable>
+                        </View>
                       );
                     })}
                   </View>
@@ -551,7 +541,7 @@ export default function NotificationsScreen({
   );
 }
 
-const styles = (p: ReturnType<typeof customerPalette>, isDark: boolean) =>
+const styles = (p: ReturnType<typeof customerPalette>) =>
   StyleSheet.create({
     screen: {
       flex: 1,
@@ -723,9 +713,9 @@ const styles = (p: ReturnType<typeof customerPalette>, isDark: boolean) =>
     card: {
       position: 'relative',
       flexDirection: 'row',
-      alignItems: 'flex-start',
-      gap: 12,
-      padding: 13,
+      alignItems: 'center',
+      gap: 8,
+      padding: 12,
       borderRadius: customerRadius.md,
       borderWidth: 1,
       borderColor: p.border,
@@ -733,30 +723,33 @@ const styles = (p: ReturnType<typeof customerPalette>, isDark: boolean) =>
       overflow: 'hidden',
     },
     cardUnread: {
-      borderColor: isDark ? '#2e4e3a' : '#d2ebd9',
-      backgroundColor: isDark ? '#16271e' : '#f9fcf9',
+      borderColor: p.primary,
+      backgroundColor: p.primarySoft,
     },
-    unreadBar: {
-      position: 'absolute',
-      left: 0,
-      top: 0,
-      bottom: 0,
-      width: 4,
-      backgroundColor: p.primary,
-      borderTopLeftRadius: customerRadius.md,
-      borderBottomLeftRadius: customerRadius.md,
-    },
-    iconBox: {
-      width: 40,
-      height: 40,
-      borderRadius: customerRadius.sm + 2,
+    cardOpen: {
+      flex: 1,
+      minWidth: 0,
+      flexDirection: 'row',
       alignItems: 'center',
-      justifyContent: 'center',
-      marginTop: 2,
+      gap: 10,
     },
     cardBodyContainer: {
       flex: 1,
       minWidth: 0,
+    },
+    typeLabel: {
+      flex: 1,
+      fontSize: 9,
+      fontWeight: '800',
+      color: p.primary,
+    },
+    deleteButton: {
+      width: 34,
+      height: 34,
+      borderRadius: customerRadius.sm,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: p.surfaceAlt,
     },
     cardMetaRow: {
       flexDirection: 'row',
@@ -765,45 +758,10 @@ const styles = (p: ReturnType<typeof customerPalette>, isDark: boolean) =>
       gap: 8,
       marginBottom: 5,
     },
-    orderPill: {
-      paddingHorizontal: 7,
-      paddingVertical: 2.5,
-      borderRadius: customerRadius.sm,
-      backgroundColor: p.primarySoft,
-    },
-    orderPillText: {
-      fontSize: 9,
-      fontWeight: '800',
-      color: p.primary,
-    },
-    typePill: {
-      paddingHorizontal: 7,
-      paddingVertical: 2.5,
-      borderRadius: customerRadius.sm,
-      backgroundColor: p.surfaceAlt,
-    },
-    typePillText: {
-      fontSize: 9,
-      fontWeight: '800',
-      color: p.muted,
-      textTransform: 'uppercase',
-      letterSpacing: 0.4,
-    },
-    timeRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-    },
     timestamp: {
       fontSize: 10,
       color: p.muted,
       fontWeight: '600',
-    },
-    unreadDot: {
-      width: 7,
-      height: 7,
-      borderRadius: 4,
-      backgroundColor: p.accent,
     },
     cardTitle: {
       fontSize: 13,
@@ -820,20 +778,6 @@ const styles = (p: ReturnType<typeof customerPalette>, isDark: boolean) =>
       lineHeight: 16,
       color: p.muted,
       marginTop: 4,
-    },
-    cardFooter: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 3,
-      marginTop: 8,
-      paddingTop: 6,
-      borderTopWidth: StyleSheet.hairlineWidth,
-      borderTopColor: p.border,
-    },
-    viewOrderLink: {
-      fontSize: 10,
-      fontWeight: '800',
-      color: p.primary,
     },
     emptyFilter: {
       alignItems: 'center',

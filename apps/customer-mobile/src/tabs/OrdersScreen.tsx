@@ -1,11 +1,10 @@
 import { AppText as Text, CancellationReasonModal, type CancellationReason } from '@makanza/mobile-ui';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ActivityIndicator, Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View, type ImageStyle, type StyleProp, type ViewStyle } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { CustomerOrder } from '@makanza/mobile-core';
 import { Ionicons } from '../components/AppIcon';
-import { BackHeader } from '../components/ui';
 import { darkColors, lightColors } from '../theme/colors';
 import { customerPalette, customerRadius, customerSpace } from '../theme/customer';
 import { formatOrderNumber } from '../utils/format';
@@ -58,6 +57,30 @@ const money = (minor: number) => `₦${(minor / 100).toLocaleString('en-NG')}`;
 const formatOrderDate = (iso: string) =>
   new Date(iso).toLocaleDateString('en-NG', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 
+function OrderItemThumbnail({
+  uri,
+  imageStyle,
+  fallbackStyle,
+  color,
+}: {
+  uri: string | null;
+  imageStyle: StyleProp<ImageStyle>;
+  fallbackStyle: StyleProp<ViewStyle>;
+  color: string;
+}) {
+  const [failed, setFailed] = useState(false);
+
+  if (uri && !failed) {
+    return <Image source={{ uri }} style={imageStyle} onError={() => setFailed(true)} />;
+  }
+
+  return (
+    <View style={fallbackStyle}>
+      <Ionicons name="restaurant-outline" size={20} color={color} />
+    </View>
+  );
+}
+
 function statusTone(order: CustomerOrder) {
   if (order.status === 'PENDING_PAYMENT') return 'warning' as const;
   if (order.status === 'PAYMENT_FAILED' || order.status === 'DELIVERY_EXCEPTION' || isOrderCancelled(order)) {
@@ -100,6 +123,7 @@ export default function OrdersScreen({
   onCancel,
   onPayOrder,
 }: Props) {
+  const insets = useSafeAreaInsets();
   const [activeTab, setActiveTab] = useState<OrderTab>('ongoing');
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('all');
@@ -127,19 +151,20 @@ export default function OrdersScreen({
     const paymentRetryable = paymentDue || paymentFailed;
     const ongoing = isOrderOngoing(order);
     const completed = isOrderCompleted(order);
+    const cancelled = isOrderCancelled(order);
     const statusLabel = formatCustomerOrderStatus(order);
     const progressStep = getOrderProgressStep(order.status);
     const canCancel = canCancelCustomerOrder(order);
+    const displayedItem = order.items.find(item => item.product?.imageUrl) ?? order.items[0];
+    const itemImage = displayedItem?.product?.imageUrl ?? null;
 
     const ctaLabel = paymentDue
       ? 'Complete payment'
       : paymentFailed
         ? 'Retry payment'
-        : ongoing
-          ? 'Track delivery'
-          : completed
-            ? 'View receipt'
-            : 'View details';
+        : completed
+          ? 'View receipt'
+          : 'View details';
 
     const handlePrimaryPress = () => {
       if (fromHistory) setHistoryOpen(false);
@@ -161,21 +186,16 @@ export default function OrdersScreen({
                   : 'Opens order details and receipt.'
             }
             onPress={handlePrimaryPress}
-            style={({ pressed }) => [s.orderMain, pressed && s.pressed]}
+            style={({ pressed }) => [s.orderMain, ongoing && s.orderMainCompact, pressed && s.pressed]}
           >
             <View style={s.cardTop}>
-              <View style={[s.vendorMark, tone === 'danger' && s.vendorMarkDanger, tone === 'warning' && s.vendorMarkWarning]}>
-                <Ionicons
-                  name="storefront-outline"
-                  size={18}
-                  color={tone === 'danger' ? c.danger : tone === 'warning' ? c.warning : c.primary}
-                />
-              </View>
               <View style={s.vendorCopy}>
                 <Text numberOfLines={1} style={s.vendor}>
                   {order.vendor?.name ?? 'Kitchen order'}
                 </Text>
-                <Text style={s.orderId}>ORDER {formatOrderNumber(order.displayNumber, order.id).replace('#', '')}</Text>
+                <Text style={s.orderId}>
+                  {formatOrderNumber(order.displayNumber, order.id)} · {formatOrderDate(order.createdAt)}
+                </Text>
               </View>
               <View
                 style={[
@@ -204,44 +224,79 @@ export default function OrdersScreen({
               </View>
             </View>
 
-            <Text numberOfLines={2} style={s.items}>
-              {order.items.map(item => `${item.quantity} × ${item.nameSnapshot}`).join(' · ')}
-            </Text>
-
-            {ongoing && progressStep > 0 && (
-              <View style={s.progressWrap}>
-                <View style={s.progressTrack}>
-                  {PROGRESS_STEPS.map((label, index) => {
-                    const reached = index + 1 <= progressStep;
-                    return (
-                      <View key={label} style={s.progressSegment}>
-                        <View style={[s.progressBar, reached && s.progressBarActive]} />
-                        <Text style={[s.progressLabel, reached && s.progressLabelActive]}>{label}</Text>
-                      </View>
-                    );
-                  })}
+            {cancelled ? (
+              <View style={s.cancelledDetails}>
+                <View style={s.cancelledCopy}>
+                  <Text style={s.cancelledMeta}>
+                    {itemCount(order)} {itemCount(order) === 1 ? 'item' : 'items'}
+                  </Text>
+                  <Text style={s.cancelledPrice}>{money(order.totalMinor)}</Text>
                 </View>
+                <Ionicons name="chevron-forward" size={17} color={c.muted} />
               </View>
-            )}
+            ) : (
+              <>
+                {ongoing ? (
+                  <View style={s.ongoingItem}>
+                    <OrderItemThumbnail
+                      key={itemImage ?? order.id}
+                      uri={itemImage}
+                      imageStyle={s.itemThumbnail}
+                      fallbackStyle={s.itemThumbnailFallback}
+                      color={c.primary}
+                    />
+                    <View style={s.ongoingItemCopy}>
+                      <Text numberOfLines={1} style={s.ongoingItemName}>
+                        {displayedItem ? `${displayedItem.quantity} × ${displayedItem.nameSnapshot}` : 'Your order'}
+                        {order.items.length > 1 ? ` + ${order.items.length - 1} more` : ''}
+                      </Text>
+                      <Text style={s.ongoingItemMeta}>
+                        {itemCount(order)} {itemCount(order) === 1 ? 'item' : 'items'} · {money(order.totalMinor)}
+                      </Text>
+                    </View>
+                    <Ionicons name="chevron-forward" size={18} color={c.muted} />
+                  </View>
+                ) : (
+                  <Text numberOfLines={2} style={s.items}>
+                    {order.items.map(item => `${item.quantity} × ${item.nameSnapshot}`).join(' · ')}
+                  </Text>
+                )}
 
-            <View style={s.cardBottom}>
-              <Text style={s.meta}>
-                {formatOrderDate(order.createdAt)} · {itemCount(order)} {itemCount(order) === 1 ? 'item' : 'items'}
-              </Text>
-              <Text style={s.price}>{money(order.totalMinor)}</Text>
-            </View>
+                {ongoing && progressStep > 0 && (
+                  <View style={s.progressWrap}>
+                    <View style={s.progressTrack}>
+                      {PROGRESS_STEPS.map((label, index) => {
+                        const reached = index + 1 <= progressStep;
+                        return (
+                          <View key={label} style={s.progressSegment}>
+                            <View style={[s.progressBar, reached && s.progressBarActive]} />
+                          </View>
+                        );
+                      })}
+                    </View>
+                  </View>
+                )}
 
-            {paymentDue && (
-              <Text style={s.paymentHint}>Payment has not been completed. Complete payment to send this order to the kitchen.</Text>
-            )}
-            {paymentFailed && (
-              <Text style={s.failedHint}>Payment was not completed for this initiated order.</Text>
-            )}
+                {!ongoing && <View style={s.cardBottom}>
+                  <Text style={s.meta}>{itemCount(order)} {itemCount(order) === 1 ? 'item' : 'items'}</Text>
+                  <Text style={s.price}>{money(order.totalMinor)}</Text>
+                </View>}
 
-            <View style={[s.trackAction, paymentDue && s.trackActionPending]}>
-              <Text style={[s.trackText, paymentDue && s.trackTextPending]}>{ctaLabel}</Text>
-              <Ionicons name="arrow-forward" size={17} color={paymentDue ? 'white' : c.primary} />
-            </View>
+                {paymentDue && (
+                  <Text style={s.paymentHint}>Payment has not been completed. Complete payment to send this order to the kitchen.</Text>
+                )}
+                {paymentFailed && (
+                  <Text style={s.failedHint}>Payment was not completed for this initiated order.</Text>
+                )}
+
+                {!ongoing && (
+                  <View style={[s.trackAction, paymentDue && s.trackActionPending]}>
+                    <Text style={[s.trackText, paymentDue && s.trackTextPending]}>{ctaLabel}</Text>
+                    <Ionicons name="arrow-forward" size={17} color={paymentDue ? 'white' : c.primary} />
+                  </View>
+                )}
+              </>
+            )}
           </Pressable>
 
           {canCancel && (ongoing || fromHistory) && (
@@ -417,12 +472,15 @@ export default function OrdersScreen({
 
       <Modal visible={historyOpen} animationType="slide" onRequestClose={() => setHistoryOpen(false)}>
         <SafeAreaView style={s.historySafe}>
-          <BackHeader
-            title="Order history"
-            subtitle="All orders you’ve ever initiated"
-            colors={colors}
-            onBack={() => setHistoryOpen(false)}
-          />
+          <View style={s.historyHeader}>
+            <Pressable accessibilityRole="button" accessibilityLabel="Back to orders" onPress={() => setHistoryOpen(false)} style={s.historyBack}>
+              <Ionicons name="chevron-back" size={21} color={c.primary}/>
+            </Pressable>
+            <View style={s.historyHeaderCopy}>
+              <Text style={s.historyHeaderTitle}>Order history</Text>
+              <Text style={s.historyHeaderSubtitle}>All orders you’ve initiated</Text>
+            </View>
+          </View>
           <View style={s.historyBody}>
             {!hasAccount ? (
               <View style={s.state}>
@@ -511,6 +569,7 @@ export default function OrdersScreen({
             visible={Boolean(cancelTarget && historyOpen)}
             role="CUSTOMER"
             dark={dark}
+            bottomInset={insets.bottom}
             onClose={() => setCancelOrderId(null)}
             onSubmit={(reason, details) => {
               if (!cancelTarget) return;
@@ -525,6 +584,7 @@ export default function OrdersScreen({
         visible={Boolean(cancelTarget && !historyOpen)}
         role="CUSTOMER"
         dark={dark}
+        bottomInset={insets.bottom}
         onClose={() => setCancelOrderId(null)}
         onSubmit={(reason, details) => {
           if (!cancelTarget) return;
@@ -649,41 +709,27 @@ const styles = (c: ReturnType<typeof customerPalette>) =>
     countText: { fontSize: 11, fontWeight: '900', color: c.primary },
     list: { flex: 1, marginTop: customerSpace.xs },
     listContent: { paddingBottom: customerSpace.xxl },
-    orderWrap: { marginTop: 11 },
+    orderWrap: { marginTop: 8 },
     orderCard: {
       overflow: 'hidden',
       borderWidth: 1,
       borderColor: c.border,
-      borderRadius: customerRadius.lg,
-      backgroundColor: c.surface,
-      shadowColor: '#173323',
-      shadowOpacity: 0.06,
-      shadowRadius: 9,
-      shadowOffset: { width: 0, height: 3 },
-      elevation: 2,
-    },
-    orderMain: { padding: 15, backgroundColor: c.surface },
-    cardTop: { flexDirection: 'row', alignItems: 'center', gap: 9 },
-    vendorMark: {
-      width: 42,
-      height: 42,
       borderRadius: customerRadius.md,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: c.primarySoft,
+      backgroundColor: c.surface,
     },
-    vendorMarkDanger: { backgroundColor: c.accentSoft },
-    vendorMarkWarning: { backgroundColor: c.accentSoft },
+    orderMain: { padding: 12, backgroundColor: c.surface },
+    orderMainCompact: { padding: 10 },
+    cardTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     vendorCopy: { flex: 1, minWidth: 0 },
-    vendor: { fontSize: 14, fontWeight: '900', color: c.ink },
-    orderId: { fontSize: 9, lineHeight: 13, fontWeight: '800', letterSpacing: 0.8, color: c.muted, marginTop: 3 },
+    vendor: { fontSize: 13, fontWeight: '900', color: c.ink },
+    orderId: { fontSize: 9, lineHeight: 13, fontWeight: '700', color: c.muted, marginTop: 2 },
     statusPill: {
       maxWidth: '50%',
       flexDirection: 'row',
       alignItems: 'center',
       gap: 5,
-      paddingHorizontal: 9,
-      paddingVertical: 6,
+      paddingHorizontal: 8,
+      paddingVertical: 5,
       borderRadius: customerRadius.pill,
       backgroundColor: c.primarySoft,
     },
@@ -695,55 +741,79 @@ const styles = (c: ReturnType<typeof customerPalette>) =>
     statusText: { fontSize: 9, fontWeight: '900', color: c.primary, flexShrink: 1 },
     statusTextDanger: { color: c.danger },
     statusTextWarning: { color: c.warning },
-    items: { fontSize: 12, lineHeight: 18, color: c.ink, marginTop: 13 },
-    progressWrap: { marginTop: 13 },
-    progressTrack: { flexDirection: 'row', gap: 6 },
-    progressSegment: { flex: 1, gap: 4 },
-    progressBar: { height: 4, borderRadius: 2, backgroundColor: c.border },
-    progressBarActive: { backgroundColor: c.primary },
-    progressLabel: { fontSize: 9, fontWeight: '700', color: c.muted, textAlign: 'center' },
-    progressLabelActive: { color: c.primary, fontWeight: '900' },
-    cardBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 13 },
-    meta: { fontSize: 10, color: c.muted },
-    price: { fontSize: 15, fontWeight: '900', color: c.ink },
-    paymentHint: { fontSize: 10, lineHeight: 15, color: c.warning, marginTop: 10 },
-    failedHint: { fontSize: 10, lineHeight: 15, color: c.danger, marginTop: 10 },
-    trackAction: {
-      minHeight: 42,
+    cancelledDetails: {
+      minHeight: 30,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      paddingHorizontal: 12,
-      marginTop: 12,
+      marginTop: 7,
+      paddingTop: 6,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: c.border,
+    },
+    cancelledCopy: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingRight: 10 },
+    cancelledMeta: { fontSize: 9, color: c.muted },
+    cancelledPrice: { fontSize: 12, fontWeight: '900', color: c.ink },
+    items: { fontSize: 11, lineHeight: 16, color: c.muted, marginTop: 9 },
+    ongoingItem: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
+    itemThumbnail: { width: 48, height: 48, borderRadius: customerRadius.sm, backgroundColor: c.surfaceAlt },
+    itemThumbnailFallback: {
+      width: 48,
+      height: 48,
+      borderRadius: customerRadius.sm,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: c.surfaceAlt,
+    },
+    ongoingItemCopy: { flex: 1, minWidth: 0 },
+    ongoingItemName: { fontSize: 12, lineHeight: 16, fontWeight: '800', color: c.ink },
+    ongoingItemMeta: { fontSize: 10, fontWeight: '600', color: c.muted, marginTop: 3 },
+    progressWrap: { marginTop: 8 },
+    progressTrack: { flexDirection: 'row', gap: 5 },
+    progressSegment: { flex: 1 },
+    progressBar: { height: 2, borderRadius: 2, backgroundColor: c.border },
+    progressBarActive: { backgroundColor: c.primary },
+    cardBottom: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 9 },
+    meta: { fontSize: 9, color: c.muted },
+    price: { fontSize: 14, fontWeight: '900', color: c.ink },
+    paymentHint: { fontSize: 9, lineHeight: 13, color: c.warning, marginTop: 7 },
+    failedHint: { fontSize: 9, lineHeight: 13, color: c.danger, marginTop: 7 },
+    trackAction: {
+      minHeight: 32,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 10,
+      marginTop: 7,
       borderRadius: customerRadius.sm,
       backgroundColor: c.primarySoft,
     },
     trackActionPending: { backgroundColor: c.primary },
-    trackText: { fontSize: 11, fontWeight: '900', color: c.primary },
+    trackText: { fontSize: 10, fontWeight: '900', color: c.primary },
     trackTextPending: { color: 'white' },
     cardFooter: {
-      minHeight: 48,
+      minHeight: 34,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
       gap: 8,
-      paddingHorizontal: 15,
+      paddingHorizontal: 12,
       borderTopWidth: 1,
       borderTopColor: c.border,
-      backgroundColor: c.surfaceAlt,
+      backgroundColor: c.surface,
     },
-    footerLabel: { fontSize: 10, color: c.muted },
+    footerLabel: { fontSize: 9, color: c.muted },
     cancelAction: {
-      minHeight: 34,
+      minHeight: 28,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'center',
       gap: 5,
       paddingHorizontal: 9,
       borderRadius: customerRadius.pill,
-      backgroundColor: c.accentSoft,
+      backgroundColor: c.surface,
     },
-    cancelText: { fontSize: 10, fontWeight: '900', color: c.danger },
+    cancelText: { fontSize: 9, fontWeight: '800', color: c.danger },
     warning: {
       minHeight: 46,
       flexDirection: 'row',
@@ -817,6 +887,11 @@ const styles = (c: ReturnType<typeof customerPalette>) =>
     },
     secondaryButtonText: { fontSize: 11, fontWeight: '800', color: c.primary },
     historySafe: { flex: 1, backgroundColor: c.canvas },
+    historyHeader: { minHeight: 70, flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: customerSpace.lg, borderBottomWidth: 1, borderBottomColor: c.border, backgroundColor: c.canvas },
+    historyBack: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: customerRadius.sm, backgroundColor: c.primarySoft },
+    historyHeaderCopy: { flex: 1 },
+    historyHeaderTitle: { fontSize: 18, fontWeight: '900', color: c.ink },
+    historyHeaderSubtitle: { fontSize: 10, color: c.muted, marginTop: 2 },
     historyBody: { flex: 1, paddingHorizontal: customerSpace.lg, paddingTop: customerSpace.sm, paddingBottom: customerSpace.md },
     historyBanner: {
       flexDirection: 'row',

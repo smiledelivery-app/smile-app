@@ -1,6 +1,7 @@
 import { AppText as Text } from '@makanza/mobile-ui';
 import { useMemo, useState } from 'react';
 import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { RiderDelivery } from '@makanza/mobile-core';
 import type { AppColors } from '../theme/colors';
 import { Ionicons } from '../components/AppIcon';
@@ -105,6 +106,7 @@ const deliveryStyles=(c:AppColors)=>StyleSheet.create({
 });
 
 export default function RiderDeliverySummary({deliveries,loading,error,colors:c,onRetry}:{deliveries:RiderDelivery[];loading:boolean;error:string;colors:AppColors;onRetry:()=>void}){
+  const insets=useSafeAreaInsets();
   const [period,setPeriod]=useState<Period>('Today');const [filterOpen,setFilterOpen]=useState(false);const [detail,setDetail]=useState<'summary'|'orders'|'distance'|'earnings'>('summary');const [selectedOrder,setSelectedOrder]=useState<HistoryDelivery|null>(null);const s=screenStyles(c);
   const complete=useMemo(()=>{const [from,to]=periodBounds(period);return (deliveries as HistoryDelivery[]).filter(d=>d.status==='DELIVERED'&&dateFor(d)!==null&&new Date(dateFor(d)!).getTime()>=from.getTime()&&new Date(dateFor(d)!).getTime()<=to.getTime());},[deliveries,period]);
   const totalEarningsMinor=useMemo(()=>complete.reduce((sum,d)=>sum+(d.order.deliveryFeeMinor??0),0),[complete]);
@@ -135,7 +137,7 @@ export default function RiderDeliverySummary({deliveries,loading,error,colors:c,
     </ScrollView>
     <Modal visible={filterOpen} transparent animationType="slide" onRequestClose={()=>setFilterOpen(false)}>
       <Pressable style={s.modalBackdrop} onPress={()=>setFilterOpen(false)}>
-        <Pressable style={s.modal} onPress={event=>event.stopPropagation()}>
+        <Pressable style={[s.modal,{paddingBottom:Math.max(insets.bottom+vendorSpace.md,vendorSpace.xl)}]} onPress={event=>event.stopPropagation()}>
           <View style={s.sheetHandle}/>
           <View style={s.modalHeader}>
             <View style={s.modalHeadingCopy}><Text style={s.modalEyebrow}>DELIVERY ACTIVITY</Text><Text style={s.modalTitle}>Choose a period</Text></View>

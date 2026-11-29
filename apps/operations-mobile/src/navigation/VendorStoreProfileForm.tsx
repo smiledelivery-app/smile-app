@@ -1,6 +1,7 @@
 import { AppText as Text } from '@makanza/mobile-ui';
 import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import type { AppColors } from '../theme/colors';
 import { api } from '../services/api';
@@ -24,7 +25,7 @@ const emptyForm=():Form=>({name:'',ownerName:'',contactPhone:'',description:'',a
 const parseCoord=(value:number|string|null|undefined)=>{if(value===null||value===undefined||value==='')return undefined;const parsed=Number(value);return Number.isFinite(parsed)?parsed:undefined;};
 
 export function VendorStoreProfileForm({token,profile,authorized,colors,onAuthorized,onSaved,onCancel,cancelTitle}:Props){
-  const [form,setForm]=useState<Form>(emptyForm);const [busy,setBusy]=useState(false);const [mediaBusy,setMediaBusy]=useState<'logo'|'cover'|null>(null);const [error,setError]=useState('');const [locationOpen,setLocationOpen]=useState(false);const [hoursOpen,setHoursOpen]=useState(false);const [selectedDay,setSelectedDay]=useState(()=>new Date().getDay());const s=styles(colors);
+  const insets=useSafeAreaInsets();const [form,setForm]=useState<Form>(emptyForm);const [busy,setBusy]=useState(false);const [mediaBusy,setMediaBusy]=useState<'logo'|'cover'|null>(null);const [error,setError]=useState('');const [locationOpen,setLocationOpen]=useState(false);const [hoursOpen,setHoursOpen]=useState(false);const [selectedDay,setSelectedDay]=useState(()=>new Date().getDay());const s=styles(colors);
   useEffect(()=>{if(profile){const oldHours=profile.operatingHours?.length===7?profile.operatingHours:null;setForm({name:profile.name,ownerName:profile.ownerName??'',contactPhone:profile.contactPhone??'',description:profile.description??'',address:profile.address??'',operatingHours:oldHours??dayNames.map((_,dayOfWeek)=>({dayOfWeek,isClosed:false,openingTime:profile.openingTime??'09:00',closingTime:profile.closingTime??'21:00'})),logoUrl:profile.logoUrl??'',coverImageUrl:profile.coverImageUrl??'',cacNumber:profile.cacNumber??'',cacDocumentUrl:profile.cacDocumentUrl??'',latitude:parseCoord(profile.latitude),longitude:parseCoord(profile.longitude),termsAccepted:false});}},[profile]);
   const set=<K extends keyof Form>(key:K,value:Form[K])=>setForm(current=>({...current,[key]:value}));
   const updateHour=(dayOfWeek:number,patch:Partial<OperatingHour>)=>setForm(current=>({...current,operatingHours:current.operatingHours.map(hour=>hour.dayOfWeek===dayOfWeek?{...hour,...patch}:hour)}));
@@ -121,7 +122,7 @@ export function VendorStoreProfileForm({token,profile,authorized,colors,onAuthor
     <Modal visible={hoursOpen} transparent animationType="slide" onRequestClose={()=>setHoursOpen(false)}>
       <View style={s.hoursOverlay}>
         <Pressable accessibilityRole="button" accessibilityLabel="Close weekly hours" onPress={()=>setHoursOpen(false)} style={s.hoursBackdrop}/>
-        <View style={s.hoursSheet}>
+        <View style={[s.hoursSheet,{paddingBottom:Math.max(insets.bottom+vendorSpace.md,vendorSpace.xl)}]}>
           <View style={s.sheetHandle}/>
           <View style={s.sheetHeader}>
             <View style={s.sheetTitleCopy}><Text style={s.sheetEyebrow}>STORE SCHEDULE</Text><Text style={s.sheetTitle}>Weekly hours</Text></View>

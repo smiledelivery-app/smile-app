@@ -1,8 +1,7 @@
 import { AppText as Text } from '@makanza/mobile-ui';
 import { useState } from 'react';
-import { ActivityIndicator, Image, ImageBackground, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { Ionicons } from '../components/AppIcon';
-import { BackHeader } from '../components/ui';
 import { darkColors, lightColors } from '../theme/colors';
 import type { AppColors } from '../theme/colors';
 import type { Product, ProductAddon, Vendor } from '@makanza/mobile-core';
@@ -92,6 +91,7 @@ export default function VendorMenuScreen({
   const [selected,setSelected]=useState<Product|null>(null);
   const [choices,setChoices]=useState<Record<string,number>>({});
   const [quantities,setQuantities]=useState<Record<string,number>>({});
+  const [activeTab,setActiveTab]=useState<'Menu'|'Reviews'|'Info'>('Menu');
   const c=dark?darkColors:lightColors;
   const p=customerPalette(c);
   const s=styles(c);
@@ -100,53 +100,87 @@ export default function VendorMenuScreen({
   const km=vendorCoordinates&&userLocation?distanceInKm(userLocation,vendorCoordinates):null;
   const distance=km===null?'Set location':`${km.toFixed(1)} km`;
   const adjustQuantity=(productId:string,delta:number)=>setQuantities(current=>({...current,[productId]:Math.max(1,(current[productId]??1)+delta)}));
+  const shareVendor=()=>{if(vendor)void Share.share({message:`${vendor.name} · ${vendor.neighborhood} on Smile`});};
 
   return <View style={[s.screen,dark&&s.screenDark]}>
-    <BackHeader title="Nearby kitchens" subtitle="Browse this kitchen menu" colors={c} onBack={onBack}/>
-    <ScrollView style={{flex:1}} contentContainerStyle={[s.page,cartCount>0&&{paddingBottom:92}]}>
-      {vendor&&<>
-        <ImageBackground source={{uri:vendor.image||'https://images.unsplash.com/photo-1544025162-d76694265947?auto=format&fit=crop&w=1100&q=85'}} imageStyle={s.coverImage} style={s.cover}>
-          <View style={s.shade}/>
-          <Pressable accessibilityRole="button" accessibilityLabel={`${favoriteVendor?'Remove':'Add'} ${vendor.name} ${favoriteVendor?'from':'to'} favourites`} accessibilityState={{selected:favoriteVendor}} onPress={onToggleVendorFavorite} style={s.vendorFavorite}>
-            <Ionicons name={favoriteVendor?'heart':'heart-outline'} size={21} color={favoriteVendor?'#e85f54':'white'}/>
-          </Pressable>
-          <Text style={s.coverTag}>{vendor.cuisine.toUpperCase()}</Text><Text style={s.coverTitle}>{vendor.name}</Text><Text style={s.coverMeta}>{vendor.neighborhood}</Text>
-        </ImageBackground>
-        <View style={[s.stats,dark&&s.cardDark]}>
-          <Metric s={s} color={p.primary} icon="star" label="RATING" value={vendor.rating?.toFixed(1)??'4.8'} dark={dark}/><Metric s={s} color={p.primary} icon="time-outline" label="DELIVERY" value={vendor.eta} dark={dark}/><Metric s={s} color={p.primary} icon="navigate-outline" label="DISTANCE" value={distance} dark={dark}/><Metric s={s} color={p.primary} icon="bicycle-outline" label="FEE" value={money(vendor.fee*100)} dark={dark}/>
-        </View>
-        <View style={s.section}>
-          <Text style={s.sectionEyebrow}>MADE NEAR YOU</Text>
-          <Text style={[s.sectionTitle,dark&&s.textDark]}>Explore the menu</Text>
-          <Text style={s.sectionBody}>Choose a dish from {vendor.name}. Save favourites with the heart.</Text>
-        </View>
-      </>}
-      {loading?<ActivityIndicator color={p.primary} style={{margin:25}}/>:error?<View style={s.state}><Text style={s.stateText}>{error}</Text><Pressable onPress={onRetry}><Text style={s.action}>Try again</Text></Pressable></View>:products.length===0?<View style={s.state}><Text style={s.stateText}>Nothing on the menu right now. Check back soon.</Text></View>:products.map(product=>{
-        const quantity=quantities[product.id]??1;
-        const extras=(product.addons??[]).filter(addon=>addon.available);
-        return <View key={product.id} style={[s.item,dark&&s.cardDark]}>
-          <View style={s.itemTop}>
-            <SafeItemImage productImage={product.imageUrl} storeImage={vendor?.image} style={s.photo} fallbackStyle={s.photoPlaceholder} iconColor={p.primary} iconSize={24}/>
-            <View style={s.copy}><Text style={[s.productName,dark&&s.textDark]}>{product.name}</Text><Text style={[s.description,dark&&s.mutedDark]} numberOfLines={2}>{product.description}</Text><Text style={s.price}>{money(product.priceMinor)}</Text>
-              {!!extras.length&&<Pressable accessibilityRole="button" onPress={()=>{setSelected(product);setChoices({});}}><Text style={s.action}>Choose extras · from {money(product.priceMinor)}</Text></Pressable>}
-            </View>
-            <Pressable accessibilityRole="button" accessibilityLabel={`${favoriteProductIds.includes(product.id)?'Remove':'Add'} ${product.name} ${favoriteProductIds.includes(product.id)?'from':'to'} favourites`} accessibilityState={{selected:favoriteProductIds.includes(product.id)}} onPress={()=>onToggleProductFavorite(product)} style={s.productFavorite}>
-              <Ionicons name={favoriteProductIds.includes(product.id)?'heart':'heart-outline'} size={21} color={favoriteProductIds.includes(product.id)?'#e85f54':c.muted}/>
+    {vendor&&<>
+      <ScrollView style={s.scroll} contentContainerStyle={[s.page,cartCount>0&&s.pageWithCart]}>
+      <View style={s.cover}>
+        <SafeItemImage storeImage={vendor.image} style={s.coverImage} fallbackStyle={s.coverPlaceholder} iconColor={p.primary} iconSize={40}/>
+        <View style={s.coverShade}/>
+        <View style={s.coverActions}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Back to nearby places" onPress={onBack} style={s.coverButton}><Ionicons name="chevron-back" size={22} color={p.primary}/></Pressable>
+          <View style={s.coverActionGroup}>
+            <Pressable accessibilityRole="button" accessibilityLabel={`Share ${vendor.name}`} onPress={shareVendor} style={s.coverButton}><Ionicons name="share-outline" size={19} color={p.primary}/></Pressable>
+            <Pressable accessibilityRole="button" accessibilityLabel={`${favoriteVendor?'Remove':'Add'} ${vendor.name} ${favoriteVendor?'from':'to'} favourites`} accessibilityState={{selected:favoriteVendor}} onPress={onToggleVendorFavorite} style={s.coverButton}>
+              <Ionicons name={favoriteVendor?'heart':'heart-outline'} size={20} color={favoriteVendor?'#e85f54':p.primary}/>
             </Pressable>
           </View>
-          <View style={s.itemBottom}>
-            <View style={s.quantity}><Pressable accessibilityRole="button" accessibilityLabel={`Decrease ${product.name} quantity`} onPress={()=>adjustQuantity(product.id,-1)} style={s.qty}><Text style={s.qtyLabel}>−</Text></Pressable><Text style={[s.qtyValue,dark&&s.textDark]}>{quantity}</Text><Pressable accessibilityRole="button" accessibilityLabel={`Increase ${product.name} quantity`} onPress={()=>adjustQuantity(product.id,1)} style={s.qty}><Text style={s.qtyLabel}>+</Text></Pressable></View>
-            <Pressable accessibilityRole="button" onPress={()=>extras.length?(setSelected(product),setChoices({})) : onAdd(product,[],quantity)} style={s.add}><Text style={s.addText}>{extras.length?'Choose extras':'Add to bag'}</Text><Ionicons name="arrow-forward" size={16} color={c.green}/></Pressable>
+        </View>
+      </View>
+
+        <View style={s.vendorIntro}>
+          <View style={s.logoWrap}>
+            <SafeItemImage storeImage={vendor.image} style={s.logoImage} fallbackStyle={s.logoPlaceholder} iconColor={p.primary} iconSize={28}/>
           </View>
-        </View>;
-      })}
-      {selected&&<View style={[s.modal,dark&&s.cardDark]}>
-        <View style={s.modalHeader}><View style={{flex:1}}><Text style={[s.modalTitle,dark&&s.textDark]}>{selected.name} × {quantities[selected.id]??1}</Text><Text style={s.sectionBody}>Choose extras · priced per piece</Text></View><Pressable accessibilityRole="button" onPress={()=>setSelected(null)}><Text style={s.action}>Close</Text></Pressable></View>
-        {selected.addons?.filter(addon=>addon.available).map(addon=><View key={addon.id} style={s.extraRow}><View style={{flex:1}}><Text style={[s.productName,dark&&s.textDark]}>{addon.name}</Text><Text style={s.description}>{money(addon.priceMinor)} each</Text></View><Pressable accessibilityRole="button" accessibilityLabel={`Remove one ${addon.name}`} style={s.qty} onPress={()=>setChoices(current=>({...current,[addon.id]:Math.max(0,(current[addon.id]??0)-1)}))}><Text style={s.qtyLabel}>−</Text></Pressable><Text style={[s.qtyValue,dark&&s.textDark]}>{choices[addon.id]??0}</Text><Pressable accessibilityRole="button" accessibilityLabel={`Add one ${addon.name}`} style={s.qty} onPress={()=>setChoices(current=>({...current,[addon.id]:(current[addon.id]??0)+1}))}><Text style={s.qtyLabel}>+</Text></Pressable></View>)}
-        <Pressable accessibilityRole="button" style={s.addConfirm} onPress={()=>{onAdd(selected,(selected.addons??[]).filter(addon=>(choices[addon.id]??0)>0).map(addon=>({addon,quantity:choices[addon.id]})),quantities[selected.id]??1);setSelected(null);}}><Text style={s.addConfirmText}>Add {quantities[selected.id]??1} · {money(price(selected)*(quantities[selected.id]??1))}</Text></Pressable>
-      </View>}
-    </ScrollView>
-    {cartCount>0&&onOpenCart&&<View style={s.bottomCartBar}>
+          <View style={s.vendorDetails}>
+            <Text style={s.vendorName}>{vendor.name}</Text>
+            <View style={s.ratingLine}><Ionicons name="star" size={13} color={p.accent}/><Text style={s.ratingValue}>{vendor.rating?.toFixed(1)??'New'}</Text><Text style={s.detailSeparator}>·</Text><Text style={s.vendorCuisine}>{vendor.cuisine}</Text></View>
+            <View style={s.metaLine}><Ionicons name="time-outline" size={13} color={p.primary}/><Text style={s.metaText}>{vendor.eta}</Text><Text style={s.detailSeparator}>·</Text><Text style={s.metaText}>{money(vendor.fee*100)}</Text></View>
+          </View>
+        </View>
+
+        {!!vendor.description?.trim()&&<Text style={s.vendorDescription}>{vendor.description.trim()}</Text>}
+
+        <View style={s.tabs}>
+          {(['Menu','Reviews','Info'] as const).map(tab=><Pressable key={tab} accessibilityRole="tab" accessibilityState={{selected:activeTab===tab}} onPress={()=>setActiveTab(tab)} style={s.tab}>
+            <Text style={[s.tabText,activeTab===tab&&s.tabTextActive]}>{tab}</Text>
+            {activeTab===tab&&<View style={s.tabUnderline}/>}
+          </Pressable>)}
+        </View>
+
+        {activeTab==='Menu'&&<View style={s.menuContent}>
+          {loading?<ActivityIndicator color={p.primary} style={s.loader}/>
+          :error?<View style={s.state}><Text style={s.stateText}>{error}</Text><Pressable accessibilityRole="button" onPress={onRetry}><Text style={s.action}>Try again</Text></Pressable></View>
+          :products.length===0?<View style={s.state}><Text style={s.stateText}>Nothing on the menu right now. Check back soon.</Text></View>
+          :products.map(product=>{
+            const extras=(product.addons??[]).filter(addon=>addon.available);
+            return <View key={product.id} style={s.productRow}>
+              <SafeItemImage productImage={product.imageUrl} storeImage={vendor.image} style={s.photo} fallbackStyle={s.photoPlaceholder} iconColor={p.primary} iconSize={24}/>
+              <View style={s.productCopy}>
+                <View style={s.productTitleLine}>
+                  <Text style={s.productName} numberOfLines={1}>{product.name}</Text>
+                  <Pressable accessibilityRole="button" accessibilityLabel={`${favoriteProductIds.includes(product.id)?'Remove':'Add'} ${product.name} ${favoriteProductIds.includes(product.id)?'from':'to'} favourites`} accessibilityState={{selected:favoriteProductIds.includes(product.id)}} onPress={()=>onToggleProductFavorite(product)} hitSlop={6} style={s.productFavorite}>
+                    <Ionicons name={favoriteProductIds.includes(product.id)?'heart':'heart-outline'} size={16} color={favoriteProductIds.includes(product.id)?'#e85f54':c.muted}/>
+                  </Pressable>
+                </View>
+                {!!product.description&&<Text style={s.description} numberOfLines={1}>{product.description}</Text>}
+                <Text style={s.price}>{money(product.priceMinor)}</Text>
+              </View>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Add ${product.name} to cart`} onPress={()=>extras.length?(setSelected(product),setChoices({})):onAdd(product,[],1)} style={s.addProduct}>
+                <Ionicons name="add" size={20} color="#ffffff"/>
+              </Pressable>
+            </View>;
+          })}
+        </View>}
+
+        {activeTab==='Reviews'&&<View style={s.reviewContent}>
+          <View style={s.reviewRating}><Ionicons name="star" size={20} color={p.accent}/><Text style={s.reviewScore}>{vendor.rating?.toFixed(1)??'New'}</Text></View>
+          <Text style={s.reviewMessage}>Customer reviews aren’t available here yet.</Text>
+        </View>}
+
+        {activeTab==='Info'&&<View style={s.infoContent}>
+          {[
+            {label:'Cuisine',value:vendor.cuisine},
+            {label:'Location',value:vendor.neighborhood},
+            {label:'Delivery time',value:vendor.eta},
+            {label:'Delivery fee',value:money(vendor.fee*100)},
+            {label:'Distance',value:distance},
+          ].map(row=><View key={row.label} style={s.infoRow}><Text style={s.infoLabel}>{row.label}</Text><Text style={s.infoValue}>{row.value}</Text></View>)}
+        </View>}
+      </ScrollView>
+
+      {cartCount>0&&onOpenCart&&<View style={s.bottomCartBar}>
       <Pressable accessibilityRole="button" accessibilityLabel={`View bag with ${cartCount} ${cartCount===1?'item':'items'}, total ${money(cartTotalMinor)}`} onPress={onOpenCart} style={({pressed})=>[s.bottomCartButton,pressed&&s.bottomCartButtonPressed]}>
         <View style={s.bottomCartBadge}>
           <Text style={s.bottomCartBadgeText}>{cartCount}</Text>
@@ -155,26 +189,67 @@ export default function VendorMenuScreen({
         <Text style={s.bottomCartTotal}>{money(cartTotalMinor)}</Text>
         <Ionicons name="arrow-forward" size={17} color="white"/>
       </Pressable>
-    </View>}
+      </View>}
+      <Modal visible={!!selected} transparent animationType="slide" onRequestClose={()=>setSelected(null)}>
+        <View style={s.modalOverlay}>
+          <Pressable accessibilityRole="button" accessibilityLabel="Close item options" style={s.modalBackdrop} onPress={()=>setSelected(null)}/>
+          {selected&&<View style={s.modalSheet}>
+            <View style={s.modalHeader}>
+              <View style={s.modalCopy}><Text style={s.modalTitle}>{selected.name}</Text><Text style={s.modalSubtitle}>Choose extras · priced per piece</Text></View>
+              <Pressable accessibilityRole="button" accessibilityLabel="Close item options" onPress={()=>setSelected(null)} style={s.modalClose}><Ionicons name="close" size={19} color={p.ink}/></Pressable>
+            </View>
+            {selected.addons?.filter(addon=>addon.available).map(addon=><View key={addon.id} style={s.extraRow}>
+              <View style={s.extraCopy}><Text style={s.productName}>{addon.name}</Text><Text style={s.description}>{money(addon.priceMinor)} each</Text></View>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Remove one ${addon.name}`} style={s.qty} onPress={()=>setChoices(current=>({...current,[addon.id]:Math.max(0,(current[addon.id]??0)-1)}))}><Text style={s.qtyLabel}>−</Text></Pressable>
+              <Text style={s.qtyValue}>{choices[addon.id]??0}</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Add one ${addon.name}`} style={s.qty} onPress={()=>setChoices(current=>({...current,[addon.id]:(current[addon.id]??0)+1}))}><Text style={s.qtyLabel}>+</Text></Pressable>
+            </View>)}
+            <View style={s.modalQuantity}>
+              <Text style={s.modalSubtitle}>Quantity</Text>
+              <View style={s.quantity}>
+                <Pressable accessibilityRole="button" accessibilityLabel="Decrease quantity" onPress={()=>adjustQuantity(selected.id,-1)} style={s.qty}><Text style={s.qtyLabel}>−</Text></Pressable>
+                <Text style={s.qtyValue}>{quantities[selected.id]??1}</Text>
+                <Pressable accessibilityRole="button" accessibilityLabel="Increase quantity" onPress={()=>adjustQuantity(selected.id,1)} style={s.qty}><Text style={s.qtyLabel}>+</Text></Pressable>
+              </View>
+            </View>
+            <Pressable accessibilityRole="button" style={s.addConfirm} onPress={()=>{onAdd(selected,(selected.addons??[]).filter(addon=>(choices[addon.id]??0)>0).map(addon=>({addon,quantity:choices[addon.id]})),quantities[selected.id]??1);setSelected(null);}}>
+              <Text style={s.addConfirmText}>Add to cart · {money(price(selected)*(quantities[selected.id]??1))}</Text>
+            </Pressable>
+          </View>}
+        </View>
+      </Modal>
+    </>}
   </View>;
 }
-
-function Metric({s,color,icon,label,value,dark}:{s:ReturnType<typeof styles>;color:string;icon:'star'|'time-outline'|'navigate-outline'|'bicycle-outline';label:string;value:string;dark:boolean}){return <View style={s.metric}><Ionicons name={icon} size={18} color={color}/><Text style={s.metricLabel}>{label}</Text><Text numberOfLines={1} style={[s.metricValue,dark&&s.textDark]}>{value}</Text></View>}
 const styles=(colors:AppColors)=>{
   const c=customerPalette(colors);
   return StyleSheet.create({
-    screen:{flex:1,backgroundColor:c.canvas},screenDark:{backgroundColor:c.canvas},page:{paddingBottom:customerSpace.xl},
-    cover:{height:208,marginHorizontal:customerSpace.lg,padding:customerSpace.lg,paddingBottom:20,borderRadius:customerRadius.lg,justifyContent:'flex-end',overflow:'hidden',backgroundColor:c.primary},coverImage:{borderRadius:customerRadius.lg},shade:{...StyleSheet.absoluteFill,backgroundColor:'rgba(12,25,17,.5)'},vendorFavorite:{position:'absolute',top:12,right:12,width:42,height:42,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.md,backgroundColor:'rgba(12,25,17,.66)'},coverTag:{fontSize:9,letterSpacing:1.15,fontWeight:'900',color:'#e4eee8',marginBottom:7},coverTitle:{fontSize:28,fontWeight:'900',letterSpacing:-.7,color:'white'},coverMeta:{fontSize:11,color:'#f0f2e9',marginTop:5},
-    stats:{marginHorizontal:customerSpace.lg,marginTop:10,padding:customerSpace.md,borderRadius:customerRadius.md,backgroundColor:c.surface,borderWidth:1,borderColor:c.border,flexDirection:'row',justifyContent:'space-between',gap:4},cardDark:{backgroundColor:c.surface,borderColor:c.border},metric:{flex:1,alignItems:'center',gap:4},metricLabel:{fontSize:8,fontWeight:'900',letterSpacing:.5,color:c.muted},metricValue:{maxWidth:'100%',fontSize:10,fontWeight:'900',color:c.primary},
-    section:{paddingHorizontal:customerSpace.lg,paddingTop:customerSpace.xl,paddingBottom:4},sectionEyebrow:{fontSize:9,fontWeight:'900',letterSpacing:1.1,color:c.primary},sectionTitle:{fontSize:23,fontWeight:'900',letterSpacing:-.6,color:c.ink,marginTop:3},sectionBody:{fontSize:11,lineHeight:17,color:c.muted,marginTop:4},
-    item:{marginHorizontal:customerSpace.lg,marginTop:9,padding:customerSpace.md,borderWidth:1,borderColor:c.border,borderRadius:customerRadius.md,backgroundColor:c.surface},itemTop:{flexDirection:'row',alignItems:'center',gap:11},photo:{width:76,height:76,borderRadius:customerRadius.sm,backgroundColor:c.surfaceAlt},photoPlaceholder:{width:76,height:76,borderRadius:customerRadius.sm,alignItems:'center',justifyContent:'center',backgroundColor:c.primarySoft},copy:{flex:1,gap:4},productFavorite:{width:38,height:38,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.sm,backgroundColor:c.surfaceAlt},productName:{fontSize:14,fontWeight:'800',color:c.ink},description:{fontSize:11,lineHeight:17,color:c.muted},price:{fontSize:13,fontWeight:'900',color:c.primary},action:{fontSize:11,fontWeight:'900',color:c.primary,marginTop:3},itemBottom:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10,marginTop:12,paddingTop:10,borderTopWidth:1,borderColor:c.border},quantity:{flexDirection:'row',alignItems:'center',gap:10},qty:{width:38,height:38,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.sm,backgroundColor:c.primarySoft},qtyLabel:{fontSize:20,fontWeight:'900',color:c.primary},qtyValue:{minWidth:18,textAlign:'center',fontSize:14,fontWeight:'900',color:c.ink},add:{minHeight:42,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:7,paddingHorizontal:13,borderRadius:customerRadius.sm,backgroundColor:c.primarySoft},addText:{fontSize:11,fontWeight:'900',color:c.primary},
-    state:{padding:customerSpace.xl,alignItems:'center',gap:8},stateText:{fontSize:12,lineHeight:19,textAlign:'center',color:c.muted},textDark:{color:c.ink},mutedDark:{color:c.muted},modal:{margin:14,padding:15,borderRadius:customerRadius.lg,borderColor:c.border,borderWidth:1,backgroundColor:c.surface},modalHeader:{flexDirection:'row',alignItems:'center',marginBottom:8},modalTitle:{fontSize:18,fontWeight:'900',color:c.ink},extraRow:{minHeight:54,flexDirection:'row',alignItems:'center',gap:12,borderTopWidth:1,borderColor:c.border},addConfirm:{minHeight:49,borderRadius:customerRadius.sm,alignItems:'center',justifyContent:'center',backgroundColor:c.primary,marginTop:12},addConfirmText:{fontSize:12,fontWeight:'900',color:'white'},
+    screen:{flex:1,backgroundColor:c.canvas},screenDark:{backgroundColor:c.canvas},
+    cover:{height:238,position:'relative',backgroundColor:c.primary,overflow:'hidden'},coverImage:{...StyleSheet.absoluteFill},coverPlaceholder:{...StyleSheet.absoluteFill,alignItems:'center',justifyContent:'center',backgroundColor:c.primarySoft},coverShade:{...StyleSheet.absoluteFill,backgroundColor:'rgba(0,0,0,.12)'},coverActions:{position:'absolute',top:14,left:customerSpace.lg,right:customerSpace.lg,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},coverActionGroup:{flexDirection:'row',alignItems:'center',gap:10},coverButton:{width:40,height:40,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.pill,backgroundColor:'#ffffff',shadowColor:'#000',shadowOpacity:.12,shadowRadius:4,shadowOffset:{width:0,height:2},elevation:2},
+    scroll:{flex:1},page:{paddingBottom:customerSpace.xl},pageWithCart:{paddingBottom:112},
+    vendorIntro:{minHeight:112,flexDirection:'row',alignItems:'flex-start',paddingHorizontal:customerSpace.lg,marginTop:-29,zIndex:1},
+    logoWrap:{width:76,height:76,borderRadius:38,borderWidth:4,borderColor:c.surface,backgroundColor:c.surface,overflow:'hidden'},
+    logoImage:{...StyleSheet.absoluteFill},logoPlaceholder:{width:68,height:68,alignItems:'center',justifyContent:'center',borderRadius:34,backgroundColor:c.primarySoft},
+    vendorDetails:{flex:1,minWidth:0,paddingTop:34,paddingLeft:customerSpace.sm},
+    vendorName:{fontSize:19,lineHeight:24,fontWeight:'900',letterSpacing:-.4,color:c.ink},
+    vendorDescription:{paddingHorizontal:customerSpace.lg,fontSize:12,lineHeight:18,color:c.ink,marginTop:4,marginBottom:customerSpace.md},
+    ratingLine:{flexDirection:'row',alignItems:'center',gap:5,marginTop:4},ratingValue:{fontSize:11,fontWeight:'800',color:c.ink},detailSeparator:{fontSize:12,color:c.muted},vendorCuisine:{flexShrink:1,fontSize:10,color:c.muted},
+    metaLine:{flexDirection:'row',alignItems:'center',gap:5,marginTop:6},metaText:{fontSize:10,fontWeight:'700',color:c.ink},
+    tabs:{height:48,flexDirection:'row',alignItems:'stretch',marginTop:4,borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:c.border},
+    tab:{flex:1,alignItems:'center',justifyContent:'center',position:'relative'},tabText:{fontSize:12,fontWeight:'700',color:c.muted},tabTextActive:{color:c.primary,fontWeight:'900'},tabUnderline:{position:'absolute',left:0,right:0,bottom:0,height:2,backgroundColor:c.primary},
+    menuContent:{paddingBottom:customerSpace.xl},
+    productRow:{minHeight:92,flexDirection:'row',alignItems:'center',gap:11,paddingHorizontal:customerSpace.lg,paddingVertical:10,borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:c.border},
+    photo:{width:68,height:68,borderRadius:customerRadius.sm,backgroundColor:c.surfaceAlt},photoPlaceholder:{width:68,height:68,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.sm,backgroundColor:c.primarySoft},
+    productCopy:{flex:1,minWidth:0,gap:3},productTitleLine:{flexDirection:'row',alignItems:'center',gap:5},productName:{flex:1,fontSize:13,lineHeight:18,fontWeight:'800',color:c.ink},productFavorite:{width:26,height:26,alignItems:'center',justifyContent:'center'},
+    description:{fontSize:10,lineHeight:14,color:c.muted},price:{fontSize:12,lineHeight:17,fontWeight:'900',color:c.ink},
+    addProduct:{width:30,height:30,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.pill,backgroundColor:c.primary},
+    state:{padding:customerSpace.xl,alignItems:'center',gap:8},stateText:{fontSize:12,lineHeight:19,textAlign:'center',color:c.muted},action:{fontSize:11,fontWeight:'900',color:c.primary,marginTop:3},loader:{margin:25},
+    reviewContent:{alignItems:'center',padding:customerSpace.xl},reviewRating:{flexDirection:'row',alignItems:'center',gap:7},reviewScore:{fontSize:18,fontWeight:'900',color:c.ink},reviewMessage:{fontSize:12,lineHeight:18,color:c.muted,textAlign:'center',marginTop:10},
+    infoContent:{paddingHorizontal:customerSpace.lg,paddingTop:customerSpace.sm},infoRow:{minHeight:48,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:12,borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:c.border},infoLabel:{fontSize:12,color:c.muted},infoValue:{flexShrink:1,fontSize:12,fontWeight:'700',color:c.ink,textAlign:'right'},
     bottomCartBar:{position:'absolute',left:0,right:0,bottom:0,paddingHorizontal:customerSpace.lg,paddingTop:10,paddingBottom:Platform.OS==='ios'?24:14,backgroundColor:c.canvas,borderTopWidth:1,borderTopColor:c.border,shadowColor:'#000',shadowOffset:{width:0,height:-3},shadowOpacity:.12,shadowRadius:8,elevation:8},
-    bottomCartButton:{minHeight:50,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10,paddingHorizontal:16,borderRadius:customerRadius.md,backgroundColor:c.primary},
-    bottomCartButtonPressed:{opacity:.85},
-    bottomCartBadge:{minWidth:24,height:24,borderRadius:12,backgroundColor:'rgba(255,255,255,0.25)',alignItems:'center',justifyContent:'center',paddingHorizontal:6},
-    bottomCartBadgeText:{fontSize:12,fontWeight:'900',color:'white'},
-    bottomCartText:{flex:1,fontSize:13,fontWeight:'800',color:'white'},
-    bottomCartTotal:{fontSize:13,fontWeight:'900',color:'white'},
+    bottomCartButton:{minHeight:50,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10,paddingHorizontal:16,borderRadius:customerRadius.md,backgroundColor:c.primary},bottomCartButtonPressed:{opacity:.85},bottomCartBadge:{minWidth:24,height:24,borderRadius:12,backgroundColor:'rgba(255,255,255,.25)',alignItems:'center',justifyContent:'center',paddingHorizontal:6},bottomCartBadgeText:{fontSize:12,fontWeight:'900',color:'#fff'},bottomCartText:{flex:1,fontSize:13,fontWeight:'800',color:'#fff'},bottomCartTotal:{fontSize:13,fontWeight:'900',color:'#fff'},
+    modalOverlay:{flex:1,justifyContent:'flex-end',backgroundColor:'rgba(0,0,0,.42)'},modalBackdrop:{...StyleSheet.absoluteFill},modalSheet:{paddingHorizontal:customerSpace.lg,paddingTop:customerSpace.lg,paddingBottom:Platform.OS==='ios'?28:customerSpace.lg,borderTopLeftRadius:customerRadius.lg,borderTopRightRadius:customerRadius.lg,backgroundColor:c.surface},modalHeader:{flexDirection:'row',alignItems:'center',marginBottom:customerSpace.md},modalCopy:{flex:1},modalTitle:{fontSize:17,fontWeight:'900',color:c.ink},modalSubtitle:{fontSize:11,lineHeight:16,color:c.muted,marginTop:3},modalClose:{width:34,height:34,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.pill,backgroundColor:c.surfaceAlt},
+    extraRow:{minHeight:54,flexDirection:'row',alignItems:'center',gap:11,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:c.border},extraCopy:{flex:1},qty:{width:34,height:34,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.pill,backgroundColor:c.primarySoft},qtyLabel:{fontSize:18,fontWeight:'900',color:c.primary},qtyValue:{minWidth:18,textAlign:'center',fontSize:13,fontWeight:'900',color:c.ink},modalQuantity:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingVertical:customerSpace.md,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:c.border},quantity:{flexDirection:'row',alignItems:'center',gap:10},
+    addConfirm:{minHeight:48,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.sm,backgroundColor:c.primary,marginTop:customerSpace.sm},addConfirmText:{fontSize:13,fontWeight:'900',color:'#fff'},
   });
 };
