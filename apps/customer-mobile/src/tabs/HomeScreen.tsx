@@ -132,7 +132,7 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
             {heroSlides.map((slide,index)=><Pressable key={slide.art} accessibilityRole="button" accessibilityLabel={`Show hero ${index+1}`} accessibilityState={{selected:heroIndex===index}} onPress={()=>setHeroIndex(index)} style={[s.heroDot,heroIndex===index&&s.heroDotActive]}/>)}
           </View>
         </View>
-        <View accessibilityRole="image" accessibilityLabel={activeHero.art==='rider'?'Delivery rider on a scooter':activeHero.art==='food'?'A bowl of local food':'A delivery package arriving'} style={[s.heroArt,activeHero.art==='rider'?s.heroRiderArt:activeHero.art==='food'?s.heroFoodArt:s.heroDeliveryArt]}>
+        <View accessibilityRole="image" accessibilityLabel={activeHero.art==='rider'?'Food delivery scooter':'A local food dish':'A food truck delivering an order'} style={[s.heroArt,activeHero.art==='rider'?s.heroRiderArt:activeHero.art==='food'?s.heroFoodArt:s.heroDeliveryArt]}>
           {activeHero.art==='rider'
             ?<DeliveryRiderIllustration primary={c.primary} size={120}/>
             :activeHero.art==='food'
