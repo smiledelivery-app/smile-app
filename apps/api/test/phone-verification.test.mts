@@ -82,9 +82,14 @@ test('WhatsApp signup sends a positional code using the Infobip template API', a
   assert.equal(payload.messages[0].content.language, 'en_GB');
   assert.match(payload.messages[0].content.templateData.body.placeholders[0], /^\d{6}$/);
   assert.equal(payload.messages[0].content.templateData.body.placeholders[1], '15');
+  const code = payload.messages[0].content.templateData.body.placeholders[0];
   assert.deepEqual(payload.messages[0].content.templateData.buttons, [
-    { type: 'URL', parameter: payload.messages[0].content.templateData.body.placeholders[0] },
+    { type: 'URL', parameter: code },
   ]);
+  assert.equal(await checkPhoneVerification(result.pinId, '+2348012345678', code), true);
+  const incorrectCode = code === '000000' ? '000001' : '000000';
+  assert.equal(await checkPhoneVerification(result.pinId, '+2348012345678', incorrectCode), false);
+  assert.equal(await checkPhoneVerification(result.pinId, '+2348012345679', code), false);
 });
 
 test('WhatsApp send errors expose only sanitized provider response fields', async () => {

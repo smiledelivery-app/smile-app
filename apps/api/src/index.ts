@@ -799,6 +799,9 @@ app.post('/api/v1/auth/login/otp/request',async(req,res,next)=>{
     await prisma.pendingPhoneLogin.deleteMany({where:{expiresAt:{lt:new Date()}}});
     const user=await findLoginUser(identifier);
     if(!user||!user.roles.includes(Role.CUSTOMER)||!user.phone)return res.status(202).json({data:loginOtpAcknowledgement});
+    const demoAccess=canAccessDemoFeatures(user.email,user.isDemo,process.env.NODE_ENV);
+    const seededDemoAccount=user.email?.toLowerCase()==='smile@gmail.com'||user.email?.endsWith('.demo@makanza.example');
+    if(user.isDemo&&seededDemoAccount&&!demoAccess)return res.status(202).json({data:loginOtpAcknowledgement});
     const phone=phoneNumber(user.phone);
     if(!phone)return res.status(202).json({data:loginOtpAcknowledgement});
     const now=new Date();
