@@ -193,7 +193,14 @@ export default function AuthNavigator({
       onPasswordLogin={() => onLogin(email.trim(), password)}
       onUsePassword={() => setPasswordMode(true)}
       onUseWhatsApp={() => setPasswordMode(false)}
-      onSignup={() => setRoute('signup')}
+      onSignup={() => {
+        const identifier = email.trim();
+        if (identifier && !identifier.includes('@')) {
+          setPhone(identifier);
+          setEmail('');
+        }
+        setRoute('signup');
+      }}
       onForgot={() => {
         setRecoveryError('');
         setRoute('forgot');

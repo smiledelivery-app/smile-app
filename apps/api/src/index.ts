@@ -806,7 +806,7 @@ app.post('/api/v1/auth/login/otp/request',async(req,res,next)=>{
     if(!phone)return res.status(202).json({data:loginOtpAcknowledgement});
     const now=new Date();
     const existing=await prisma.pendingPhoneLogin.findUnique({where:{userId:user.id}});
-    if(existing&&existing.expiresAt>now&&now.getTime()-existing.lastSentAt.getTime()<60_000){
+    if(existing&&existing.attempts<5&&existing.expiresAt>now&&now.getTime()-existing.lastSentAt.getTime()<60_000){
       return res.status(202).json({data:loginOtpAcknowledgement});
     }
     const sent=await sendPhoneVerification(phone,'whatsapp');
@@ -842,7 +842,7 @@ app.post('/api/v1/auth/login/otp/verify',async(req,res,next)=>{
     }
     if(challenge.attempts>=5)return res.status(429).json({error:{code:'LOGIN_CODE_ATTEMPTS_EXCEEDED',message:'Too many incorrect codes. Request a new WhatsApp code.'}});
     const attempt=await prisma.pendingPhoneLogin.updateMany({
-      where:{id:challenge.id,attempts:{lt:5},expiresAt:{gt:now}},
+      where:{id:challenge.id,providerPinId:challenge.providerPinId,attempts:{lt:5},expiresAt:{gt:now}},
       data:{attempts:{increment:1}},
     });
     if(!attempt.count)return res.status(429).json({error:{code:'LOGIN_CODE_ATTEMPTS_EXCEEDED',message:'Too many incorrect codes. Request a new WhatsApp code.'}});
@@ -850,7 +850,7 @@ app.post('/api/v1/auth/login/otp/verify',async(req,res,next)=>{
       return res.status(401).json({error:{code:'INVALID_LOGIN_CODE',message:'That code is incorrect or expired. Request a new code or use password sign-in.'}});
     }
     const result=await prisma.$transaction(async tx=>{
-      const consumed=await tx.pendingPhoneLogin.deleteMany({where:{id:challenge.id,userId:user.id,phone}});
+      const consumed=await tx.pendingPhoneLogin.deleteMany({where:{id:challenge.id,userId:user.id,phone,providerPinId:challenge.providerPinId,expiresAt:{gt:new Date()}}});
       if(!consumed.count)throw new Error('LOGIN_CHALLENGE_USED');
       const current=await tx.user.findUnique({where:{id:user.id}});
       if(!current||current.phone!==phone)throw new Error('LOGIN_CHALLENGE_STALE');
