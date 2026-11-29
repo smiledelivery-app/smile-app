@@ -134,10 +134,10 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
         </View>
         <View accessibilityRole="image" accessibilityLabel={activeHero.art==='rider'?'Delivery rider on a scooter':activeHero.art==='food'?'A bowl of local food':'A delivery package arriving'} style={[s.heroArt,activeHero.art==='rider'?s.heroRiderArt:activeHero.art==='food'?s.heroFoodArt:s.heroDeliveryArt]}>
           {activeHero.art==='rider'
-            ?<DeliveryRiderIllustration primary={c.primary} accent={dark?'#f2b56b':'#f0a12b'} size={120}/>
+            ?<DeliveryRiderIllustration primary={c.primary} size={120}/>
             :activeHero.art==='food'
-              ?<FoodDiscoveryIllustration primary={c.primary} accent={dark?'#f2b56b':'#f0a12b'} size={96}/>
-              :<DeliveryPackageIllustration primary={c.primary} accent={dark?'#f2b56b':'#f0a12b'} size={96}/>}
+              ?<FoodDiscoveryIllustration primary={c.primary} size={96}/>
+              :<DeliveryPackageIllustration primary={c.primary} size={96}/>}
           {activeHero.art==='food'&&<View style={s.heroArtBadge}><Ionicons name="star" size={11} color={c.accent}/></View>}
           {activeHero.art==='delivery'&&<View style={s.heroArtBadge}><Ionicons name="checkmark" size={11} color="#ffffff"/></View>}
         </View>
@@ -233,7 +233,7 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
 const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   listView:{flex:1,backgroundColor:c.canvas},
   list:{paddingBottom:customerSpace.lg,backgroundColor:c.canvas},
-  greetingRow:{minHeight:148,flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:customerSpace.lg,paddingTop:customerSpace.md,paddingBottom:customerSpace.md},
+  greetingRow:{minHeight:132,flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:customerSpace.lg,paddingTop:customerSpace.xs,paddingBottom:customerSpace.xs},
   greetingCopy:{flex:1,minWidth:0,paddingRight:customerSpace.sm},
   greeting:{fontSize:23,lineHeight:28,fontWeight:'900',letterSpacing:-.6,color:c.ink},
   greetingPrompt:{fontSize:12,lineHeight:18,color:c.ink,marginTop:7},

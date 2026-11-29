@@ -1,16 +1,16 @@
-import Svg, { Circle, Ellipse, Path } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
 
-type Props={primary:string;accent:string;size?:number};
+type Props = { primary: string; size?: number };
 
-export default function FoodDiscoveryIllustration({primary,accent,size=96}:Props){
-  return <Svg width={size} height={size} viewBox="0 0 100 100" fill="none">
-    <Circle cx={50} cy={50} r={48} fill="#fff4e3"/>
-    <Path d="M23 51h54c-2 17-11 27-27 27S25 68 23 51Z" fill="#fff" stroke={primary} strokeWidth={3} strokeLinejoin="round"/>
-    <Ellipse cx={50} cy={51} rx={27} ry={8} fill="#e7a54c"/>
-    <Path d="M31 49c5-7 11-7 16 0 5-9 12-9 18 0" stroke="#fff1ce" strokeWidth={4} strokeLinecap="round"/>
-    <Circle cx={40} cy={47} r={3} fill={accent}/>
-    <Circle cx={57} cy={45} r={3} fill="#6e9a58"/>
-    <Path d="M38 31c-4-5 3-7 0-12m13 12c-4-5 3-7 0-12m13 12c-4-5 3-7 0-12" stroke={primary} strokeWidth={2.5} strokeLinecap="round"/>
-    <Path d="M29 81h42" stroke="#d7e5df" strokeWidth={3} strokeLinecap="round"/>
-  </Svg>;
+export default function FoodDiscoveryIllustration({ primary, size = 96 }: Props) {
+  return (
+    <Svg width={size} height={size} viewBox="0 -24.48 122.88 122.88">
+      <Path
+        fill={primary}
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M97.31 36.95c0 9.92-3.49 18.39-10.48 25.38-7 7-15.46 10.5-25.38 10.5-9.88 0-18.34-3.49-25.35-10.5-7-6.99-10.52-15.46-10.52-25.38 0-9.89 3.51-18.32 10.52-25.34C43.13 4.61 51.58 1.09 61.45 1.09c9.92 0 18.38 3.51 25.38 10.52 6.98 7.02 10.48 15.45 10.48 25.34ZM16.37 30.34c3.15-2.15 4.73-4.96 4.46-11.39V2.42C20.8.11 16.61-.17 16.4 2.42l-.16 13.41c-.01 2.51-3.78 2.59-3.77 0l.16-13.87c-.05-2.48-4.05-2.73-4.1 0 0 3.85-.16 10.02-.16 13.87.2 2.43-3.3 2.75-3.21 0L5.32 2.05C5.23.18 3.17-.49 1.77.39.28 1.34.58 3.25.52 4.86L0 20.68c.08 4.6 1.29 8.34 4.89 9.93.55.24 1.31.43 2.19.56L5.84 69.75c-.07 2.29 1.8 4.16 3.99 4.16h.5c2.47 0 4.56-2.11 4.49-4.68l-1.09-38.07c1.15-.18 2.1-.45 2.64-.82ZM106.74 68.59l-.06-34.65c-12.15-7.02-8.28-34.07 3.88-33.92 14.78.17 16.53 30.48 3.82 33.81l.94 34.9c.18 6.6-8.57 7.21-8.58-.14ZM82.33 36.92c0 5.78-2.03 10.71-6.12 14.8-4.08 4.07-9.01 6.12-14.79 6.12-5.74 0-10.67-2.05-14.75-6.12-4.08-4.09-6.12-9.02-6.12-14.8 0-5.74 2.04-10.67 6.12-14.74 4.09-4.07 9.01-6.12 14.75-6.12 11.39.01 20.69 9.24 20.91 20.86Zm4.89 0c0-7.1-2.5-13.17-7.53-18.2s-11.12-7.53-18.27-7.53c-7.13 0-13.2 2.5-18.2 7.53-5.03 5.03-7.56 11.1-7.56 18.2 0 7.12 2.53 13.19 7.56 18.24 5 5.04 11.07 7.57 18.2 7.57 7.14 0 13.23-2.53 18.27-7.57 5.02-5.06 7.53-11.13 7.53-18.24Z"
+      />
+    </Svg>
+  );
 }

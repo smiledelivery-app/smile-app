@@ -1,27 +1,16 @@
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
 
-type Props={primary:string;accent:string;size?:number};
+type Props = { primary: string; size?: number };
 
-export default function DeliveryRiderIllustration({primary,accent,size=110}:Props){
-  return <Svg width={size} height={size*0.75} viewBox="0 0 160 120" fill="none">
-    <Circle cx={30} cy={22} r={3} fill="#b9dadd"/>
-    <Circle cx={44} cy={15} r={2} fill="#b9dadd"/>
-    <Circle cx={137} cy={33} r={3} fill="#b9dadd"/>
-    <Circle cx={42} cy={91} r={17} fill="#fff" stroke="#174c52" strokeWidth={5}/>
-    <Circle cx={42} cy={91} r={5} fill="#b9dadd"/>
-    <Circle cx={122} cy={91} r={17} fill="#fff" stroke="#174c52" strokeWidth={5}/>
-    <Circle cx={122} cy={91} r={5} fill="#b9dadd"/>
-    <Path d="M43 89 65 67l22 4 14 18H59" stroke={primary} strokeWidth={6} strokeLinecap="round" strokeLinejoin="round"/>
-    <Path d="m88 72 16-3 13 19" stroke="#174c52" strokeWidth={5} strokeLinecap="round" strokeLinejoin="round"/>
-    <Path d="M98 68 108 48h14" stroke={primary} strokeWidth={4} strokeLinecap="round" strokeLinejoin="round"/>
-    <Path d="m66 66 8-20 18 2 10 20-12 9-20-2z" fill="#287c7e"/>
-    <Path d="m72 48-5-8 9-13 16 3 4 10-9 10z" fill="#18545a"/>
-    <Circle cx={82} cy={29} r={10} fill="#d99d72"/>
-    <Path d="M72 28c1-10 7-15 17-11l7 8-13-2-7 6z" fill={primary}/>
-    <Path d="m71 45-12 13 12 7 11-13" stroke="#d99d72" strokeWidth={5} strokeLinecap="round" strokeLinejoin="round"/>
-    <Path d="m87 49 17 6" stroke="#d99d72" strokeWidth={5} strokeLinecap="round"/>
-    <Rect x={34} y={38} width={27} height={24} rx={4} fill={accent}/>
-    <Path d="M42 38v-4h11v4" stroke="#fff4d6" strokeWidth={3} strokeLinecap="round"/>
-    <Path d="M23 111h111" stroke="#dce8e8" strokeWidth={3} strokeLinecap="round"/>
-  </Svg>;
+export default function DeliveryRiderIllustration({ primary, size = 110 }: Props) {
+  return (
+    <Svg width={size} height={size * 0.7} viewBox="0 -18.83 122.88 122.88">
+      <Path
+        fill={primary}
+        fillRule="evenodd"
+        clipRule="evenodd"
+        d="M82.08 7.33h35.4c1.35 0 2.46 1.11 2.46 2.46V30.4h.24c1.49 0 2.7 1.22 2.7 2.7v3.01c0 1.51-1.24 2.74-2.74 2.74h-19c14.12 1.26 22.19 14.39 21.31 31.46h-12.56c-.01 8.23-6.69 14.89-14.92 14.89-8.23 0-14.91-6.67-14.92-14.89H41.68c-.01-.27-.02-.53-.03-.8.03 1.81-.08 3.73-.34 5.78L7.87 59.54 0 55.82c6.32-7.19 13.94-10.21 23.16-8.13 1.42.36 2.76.78 4.03 1.26-1.3-.5-2.67-.92-4.11-1.28l10.52-34.65-4.75-.09c-.98-.02-2.04.25-2.71-.23-1.16-.03-2.17-.73-2.87-1.83-.63-.98-1.01-2.32-1.01-3.78 0-1.46.39-2.8 1.01-3.78.52-.81 1.2-1.4 1.98-1.67.01-.16.02-.27.04-.3 1.12-1.79 3.3-1.25 5.24-1.25l1.89.12c1.37.17 2.71.62 4 1.36l2.16 1.21h1.75l5.88 1.14c1.92.37 2.2.21 1.75 2.58-.06.3-.13.6-.23.89-.58 1.73-1.04 1.09-2.83.72l-5.51-1.14c.21 2.22-.49 4.94-1.48 8.12 3.17 2.68 4.59 6.5 2.43 11.53l-5.26 16.21C43.9 49.08 49.2 54.74 49.5 64.03h11.67c7.19-5.45 6-15.15-1.89-21.35v-3.82h0v-5.84c.01-1.85 1-2.68 2.84-2.63h17.5V9.79c0-1.35 1.11-2.46 2.46-2.46ZM90.68 26.67h18.21c.14 0 .26.12.26.26v.52c0 .14-.12.26-.26.26H90.68c-.14 0-.26-.12-.26-.26v-.52c0-.14.11-.26.26-.26Zm9.86-11.32c5.33.43 9.19 4.44 8.52 9.72H90.5c-.65-5.31 3.22-9.33 8.59-9.72v-1.49h-1.48c-.15 0-.27-.12-.27-.27v-.97c0-.15.12-.27.27-.27h4.37c.15 0 .27.12.27.27v.97c0 .15-.12.27-.27.27h-1.45v1.49ZM7.91 59.56l13.3 6.3-4.32-1.98c-2.97.63-5.19 3.27-5.19 6.42 0 3.63 2.94 6.57 6.57 6.57 3.63 0 6.57-2.94 6.57-6.57 0-1.12-.28-2.17-.77-3.1l9.08 4.3c-.61 7.68-7.04 13.72-14.87 13.72-8.24 0-14.92-6.68-14.92-14.92 0-4.22 1.75-8.03 4.57-10.74Zm80.49 10.76h13.14c-.01 3.62-2.95 6.54-6.57 6.54-3.62.01-6.56-2.92-6.57-6.54Z"
+      />
+    </Svg>
+  );
 }

@@ -1,15 +1,14 @@
-import Svg, { Circle, Path, Rect } from 'react-native-svg';
+import Svg, { Path } from 'react-native-svg';
 
-type Props={primary:string;accent:string;size?:number};
+type Props = { primary: string; size?: number };
 
-export default function DeliveryPackageIllustration({primary,accent,size=96}:Props){
-  return <Svg width={size} height={size} viewBox="0 0 100 100" fill="none">
-    <Circle cx={50} cy={50} r={48} fill="#e5f1f1"/>
-    <Path d="M20 70c12 0 13-13 25-13s13 13 25 13 11-8 15-13" stroke="#9abfc0" strokeWidth={3} strokeLinecap="round" strokeDasharray="3 5"/>
-    <Rect x={26} y={38} width={43} height={36} rx={5} fill={primary}/>
-    <Path d="m26 47 21 12 22-12M47 59v15" stroke="#e5f1f1" strokeWidth={3} strokeLinejoin="round"/>
-    <Path d="m35 38 12-8 13 8" stroke={accent} strokeWidth={4} strokeLinejoin="round"/>
-    <Path d="M75 26c-8 0-14 6-14 14 0 10 14 22 14 22s14-12 14-22c0-8-6-14-14-14Z" fill={accent}/>
-    <Circle cx={75} cy={40} r={5} fill="#fff"/>
-  </Svg>;
+export default function DeliveryPackageIllustration({ primary, size = 96 }: Props) {
+  return (
+    <Svg width={size} height={size} viewBox="0 0 30 30">
+      <Path
+        fill={primary}
+        d="M3 7C1.895 7 1 7.895 1 9v12a1 1 0 1 0 0 2h2.05C3.3 24.69 4.75 26 6.5 26s3.2-1.31 3.45-3h11.1c.25 1.69 1.7 3 3.45 3s3.2-1.31 3.45-3H29a1 1 0 1 0 0-2v-5c0-1.11-.9-2-2-2h-5c-.55 0-1-.45-1-1v-3c0-.55.45-1 1-1h2.86l-.34-.79A2.01 2.01 0 0 0 22.68 7H3Zm2 2.5a1.5 1.5 0 0 0 3 0 1.5 1.5 0 0 0 3 0 1.5 1.5 0 0 0 3 0 1.5 1.5 0 0 0 3 0c.49 0 .93.24 1.2.61V15c0 .55-.45 1-1 1H4c-.55 0-1-.45-1-1v-4.09c.3.06.62-.02.87-.27.27-.27.49-.55.63-.85Zm1.5 11.5A1.5 1.5 0 1 1 6.5 24a1.5 1.5 0 0 1 0-3Zm18 0a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3Z"
+      />
+    </Svg>
+  );
 }
