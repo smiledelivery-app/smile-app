@@ -6,7 +6,6 @@ import { ActivityIndicator, FlatList, Image, Pressable, ScrollView, StyleSheet, 
 import { Ionicons } from '../components/AppIcon';
 import EmptyBasketIllustration from '../components/EmptyBasketIllustration';
 import DeliveryRiderIllustration from '../components/DeliveryRiderIllustration';
-import FoodDiscoveryIllustration from '../components/FoodDiscoveryIllustration';
 import DeliveryPackageIllustration from '../components/DeliveryPackageIllustration';
 import type { Product, Vendor } from '@makanza/mobile-core';
 import { distanceInKm } from '../utils/distance';
@@ -89,7 +88,7 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
   const greeting=hour<12?'Good morning':hour<17?'Good afternoon':'Good evening';
   const heroSlides=[
     {title:customerName?`${greeting},\n${customerName} 👋`:greeting,body:'What would you like to get today?',art:'rider'},
-    {title:'Find a new\nfavourite.',body:'Browse the kitchens and stores around you.',art:'food'},
+    {title:'Find a new\nfavourite.',body:'Browse the kitchens and stores around you.',art:'store'},
     {title:'Good things,\non their way.',body:'Order nearby and follow every step to your door.',art:'delivery'},
   ] as const;
   const activeHero=heroSlides[heroIndex];
@@ -132,13 +131,12 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
             {heroSlides.map((slide,index)=><Pressable key={slide.art} accessibilityRole="button" accessibilityLabel={`Show hero ${index+1}`} accessibilityState={{selected:heroIndex===index}} onPress={()=>setHeroIndex(index)} style={[s.heroDot,heroIndex===index&&s.heroDotActive]}/>)}
           </View>
         </View>
-        <View accessibilityRole="image" accessibilityLabel={activeHero.art==='rider'?'Food delivery scooter':'A local food dish':'A food truck delivering an order'} style={[s.heroArt,activeHero.art==='rider'?s.heroRiderArt:activeHero.art==='food'?s.heroFoodArt:s.heroDeliveryArt]}>
+        <View accessibilityRole="image" accessibilityLabel={activeHero.art==='rider'?'Food delivery scooter':activeHero.art==='store'?'A local storefront':'A food truck delivering an order'} style={[s.heroArt,activeHero.art==='rider'?s.heroRiderArt:activeHero.art==='store'?s.heroStoreArt:s.heroDeliveryArt]}>
           {activeHero.art==='rider'
             ?<DeliveryRiderIllustration primary={c.primary} size={120}/>
-            :activeHero.art==='food'
-              ?<FoodDiscoveryIllustration primary={c.primary} size={96}/>
+            :activeHero.art==='store'
+              ?<MaterialCommunityIcons name="storefront-outline" size={78} color={c.primary}/>
               :<DeliveryPackageIllustration primary={c.primary} size={96}/>}
-          {activeHero.art==='food'&&<View style={s.heroArtBadge}><Ionicons name="star" size={11} color={c.accent}/></View>}
           {activeHero.art==='delivery'&&<View style={s.heroArtBadge}><Ionicons name="checkmark" size={11} color="#ffffff"/></View>}
         </View>
       </View>;
@@ -233,7 +231,7 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
 const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   listView:{flex:1,backgroundColor:c.canvas},
   list:{paddingBottom:customerSpace.lg,backgroundColor:c.canvas},
-  greetingRow:{minHeight:132,flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:customerSpace.lg,paddingTop:customerSpace.xs,paddingBottom:customerSpace.xs},
+  greetingRow:{minHeight:118,flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:customerSpace.lg,paddingTop:0,paddingBottom:customerSpace.xs},
   greetingCopy:{flex:1,minWidth:0,paddingRight:customerSpace.sm},
   greeting:{fontSize:23,lineHeight:28,fontWeight:'900',letterSpacing:-.6,color:c.ink},
   greetingPrompt:{fontSize:12,lineHeight:18,color:c.ink,marginTop:7},
@@ -242,8 +240,8 @@ const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   heroDotActive:{width:15,backgroundColor:c.primary},
   heroArt:{alignItems:'center',justifyContent:'center'},
   heroRiderArt:{width:132,height:110},
-  heroFoodArt:{width:112,height:102,borderRadius:22,backgroundColor:'#fdf2df'},
-  heroDeliveryArt:{width:112,height:102,borderRadius:51,backgroundColor:'#e5f1f1'},
+  heroStoreArt:{width:112,height:102},
+  heroDeliveryArt:{width:112,height:102},
   heroArtBadge:{position:'absolute',right:-4,top:2,width:23,height:23,alignItems:'center',justifyContent:'center',borderRadius:12,backgroundColor:c.surface,borderWidth:1,borderColor:c.border},
   searchStickyWrapper:{paddingTop:customerSpace.xs,paddingBottom:customerSpace.sm,backgroundColor:c.canvas},
   searchRow:{minHeight:48,flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,marginHorizontal:customerSpace.lg,borderRadius:customerRadius.pill,backgroundColor:'#f1f1f1'},

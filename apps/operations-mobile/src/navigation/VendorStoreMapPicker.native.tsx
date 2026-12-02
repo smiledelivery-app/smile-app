@@ -18,7 +18,7 @@ const leafletMapHtml=`<!doctype html>
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
       onerror="this.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css'">
-    <style>html,body,#map{height:100%;width:100%;margin:0;background:#e8ede8}.leaflet-container{font-family:Arial,sans-serif}</style>
+    <style>html,body,#map{height:100%;width:100%;margin:0;background:#f6f5f2}.leaflet-container{font-family:Arial,sans-serif}</style>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
       onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js'"></script>
   </head>

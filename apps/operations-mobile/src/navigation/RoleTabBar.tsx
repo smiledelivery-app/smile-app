@@ -45,7 +45,7 @@ export default function RoleTabBar({ role, active, onSelect, colors }: {
 const styles = StyleSheet.create({
   bar: { minHeight: 68, flexDirection: 'row', borderTopWidth: 1, paddingBottom: 3 },
   item: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 3 },
-  vendorBar:{minHeight:70,marginHorizontal:vendorSpace.md,marginBottom:vendorSpace.xs,paddingHorizontal:4,paddingTop:5,borderWidth:1,borderTopWidth:1,borderRadius:vendorRadius.lg,elevation:5,shadowColor:'#153a2b',shadowOpacity:.08,shadowRadius:12,shadowOffset:{width:0,height:4}},
+  vendorBar:{minHeight:68,marginHorizontal:0,marginBottom:0,paddingHorizontal:4,paddingTop:5,borderWidth:0,borderTopWidth:1,borderRadius:0,elevation:0,shadowOpacity:0},
   vendorItem:{gap:2},
   vendorIcon:{minWidth:42,minHeight:34,alignItems:'center',justifyContent:'center',borderRadius:vendorRadius.md},
   label: { fontSize: 11, fontWeight: '600' },

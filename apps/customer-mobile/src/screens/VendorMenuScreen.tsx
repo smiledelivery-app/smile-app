@@ -1,5 +1,5 @@
 import { AppText as Text } from '@makanza/mobile-ui';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Image, Modal, Platform, Pressable, ScrollView, Share, StyleSheet, View } from 'react-native';
 import { Ionicons } from '../components/AppIcon';
 import { darkColors, lightColors } from '../theme/colors';
@@ -18,6 +18,7 @@ type Props={
   userLocation:{latitude:number;longitude:number}|null;
   favoriteVendor:boolean;
   favoriteProductIds:string[];
+  initialProductId?:string|null;
   cartCount?:number;
   cartTotalMinor?:number;
   onOpenCart?:()=>void;
@@ -79,6 +80,7 @@ export default function VendorMenuScreen({
   userLocation,
   favoriteVendor,
   favoriteProductIds,
+  initialProductId,
   cartCount=0,
   cartTotalMinor=0,
   onOpenCart,
@@ -101,6 +103,11 @@ export default function VendorMenuScreen({
   const distance=km===null?'Set location':`${km.toFixed(1)} km`;
   const adjustQuantity=(productId:string,delta:number)=>setQuantities(current=>({...current,[productId]:Math.max(1,(current[productId]??1)+delta)}));
   const shareVendor=()=>{if(vendor)void Share.share({message:`${vendor.name} · ${vendor.neighborhood} on Smile`});};
+  useEffect(()=>{
+    if(!initialProductId||loading)return;
+    const product=products.find(item=>item.id===initialProductId);
+    if(product)setSelected(product);
+  },[initialProductId,loading,products]);
 
   return <View style={[s.screen,dark&&s.screenDark]}>
     {vendor&&<>

@@ -19,7 +19,7 @@ import StoreMediaPicker from './StoreMediaPicker';
 import VendorProductEditorScreen, { type ProductAddonDraft, type ProductDraft } from './VendorProductEditorScreen';
 import VendorWalletScreen from '../vendor/VendorWalletScreen';
 import { Ionicons } from '../components/AppIcon';
-import { OperationsInfoScreen, VendorDeleteAccountScreen, VendorPasswordScreen, VendorSavedAddresses, VendorSettingsScreen } from './VendorAccountScreens';
+import { OperationsInfoScreen, VendorDeleteAccountScreen, VendorPasswordScreen, VendorSettingsScreen } from './VendorAccountScreens';
 import OperationsNotificationsScreen, { type OperationsNotification } from './OperationsNotificationsScreen';
 import { uploadMediaAsset } from '../utils/upload-media';
 import { vendorRadius, vendorSpace, vendorType } from '../theme/vendor';
@@ -67,7 +67,7 @@ function orderPeriodBounds(period:OrderPeriod,now=new Date()):readonly[Date,Date
 type Props={token:string;authorized:boolean;orders:VendorOrder[];busyId:string;loading:boolean;error:string;notice?:string;colors:AppColors;notifications:OperationsNotification[];unreadNotifications:number;notificationsLoading:boolean;notificationsError:string;notificationsOpen?:boolean;onCloseNotifications?:()=>void;onReloadNotifications:()=>void;onReadNotification:(item:OperationsNotification)=>void;onReadAllNotifications:()=>void;onReload:()=>void;onOrderAction:(id:string,status:string,reason?:string)=>void;onVerifyPickup:(id:string,code:string)=>void;onCancelOrder:(id:string,reason:CancellationReason,details:string)=>void;onSignOut:()=>void;onAccountDeleted:()=>void;onAuthorized:()=>void;onStoreName:(name:string)=>void;onToggleTheme:()=>void;onIndexChange?:(isIndex:boolean)=>void};
 
 export default function VendorWorkspace(p:Props){
-  const [tab,setTabState]=useState<VendorTab>('overview');const tabHistory=useRef<VendorTab[]>([]);const setTab=(next:VendorTab)=>{if(next!==tab){if(next==='overview')tabHistory.current=[];else tabHistory.current=[...tabHistory.current.slice(-19),tab];setTabState(next);}p.onIndexChange?.(next==='overview');};const [profile,setProfile]=useState<VendorProfile|null>(null);const [profileLoading,setProfileLoading]=useState(p.authorized);const [profileError,setProfileError]=useState('');const [storeDetailsSkipped,setStoreDetailsSkipped]=useState(false);const [editingStore,setEditingStore]=useState(false);const [account,setAccount]=useState<VendorUserProfile|null>(null);const [editingProfile,setEditingProfile]=useState(false);const [profileDraft,setProfileDraft]=useState({name:'',phone:''});const [profileSaving,setProfileSaving]=useState(false);const [accountScreen,setAccountScreen]=useState<'password'|'settings'|'help'|'about'|'privacy'|'delete-account'|null>(null);const [addressesOpen,setAddressesOpen]=useState(false);
+  const [tab,setTabState]=useState<VendorTab>('overview');const tabHistory=useRef<VendorTab[]>([]);const setTab=(next:VendorTab)=>{if(next!==tab){if(next==='overview')tabHistory.current=[];else tabHistory.current=[...tabHistory.current.slice(-19),tab];setTabState(next);}p.onIndexChange?.(next==='overview');};const [profile,setProfile]=useState<VendorProfile|null>(null);const [profileLoading,setProfileLoading]=useState(p.authorized);const [profileError,setProfileError]=useState('');const [storeDetailsSkipped,setStoreDetailsSkipped]=useState(false);const [editingStore,setEditingStore]=useState(false);const [account,setAccount]=useState<VendorUserProfile|null>(null);const [editingProfile,setEditingProfile]=useState(false);const [profileDraft,setProfileDraft]=useState({name:'',phone:''});const [profileSaving,setProfileSaving]=useState(false);const [accountScreen,setAccountScreen]=useState<'password'|'settings'|'help'|'about'|'privacy'|'delete-account'|null>(null);
   const [products,setProducts]=useState<VendorProduct[]>([]);const [productsLoading,setProductsLoading]=useState(false);const [productsError,setProductsError]=useState('');const [formOpen,setFormOpen]=useState(false);const [editingProduct,setEditingProduct]=useState<string|null>(null);const [saving,setSaving]=useState(false);const [mediaBusy,setMediaBusy]=useState(false);const [notice,setNotice]=useState('');const [draft,setDraft]=useState<ProductDraft>({name:'',description:'',category:'',price:'',stock:'',imageUrl:''});const [addonDrafts,setAddonDrafts]=useState<ProductAddonDraft[]>([]);const c=p.colors;const s=styles(c);const approved=profile?.status==='APPROVED';
   const [pendingReviewDismissed,setPendingReviewDismissed]=useState(false);
   const [orderTab,setOrderTab]=useState<VendorOrderTab>('incoming');
@@ -78,7 +78,7 @@ export default function VendorWorkspace(p:Props){
   const visibleTabOrders=useMemo(()=>filterVendorOrdersByTab(p.orders,orderTab),[p.orders,orderTab]);
   const ordersForPeriod=useMemo(()=>{const bounds=orderPeriodBounds(orderPeriod);return bounds?p.orders.filter(order=>{const createdAt=new Date(order.createdAt).getTime();return createdAt>=bounds[0].getTime()&&createdAt<=bounds[1].getTime();}):p.orders;},[orderPeriod,p.orders]);
   const historyOrders=useMemo(()=>filterVendorHistoryOrders(ordersForPeriod,historyFilter),[ordersForPeriod,historyFilter]);
-  useEffect(()=>{const subscription=BackHandler.addEventListener('hardwareBackPress',()=>{if(historyOpen){setHistoryOpen(false);return true;}if(p.notificationsOpen){p.onCloseNotifications?.();return true;}if(addressesOpen){setAddressesOpen(false);return true;}if(accountScreen){setAccountScreen(null);return true;}if(editingProfile){setEditingProfile(false);return true;}if(editingStore){setEditingStore(false);return true;}if(formOpen){resetProductForm();return true;}const previous=tabHistory.current.pop();if(previous){setTabState(previous);p.onIndexChange?.(previous==='overview');return true;}return false;});return()=>subscription.remove();},[historyOpen,p.notificationsOpen,p.onCloseNotifications,p.onIndexChange,addressesOpen,accountScreen,editingProfile,editingStore,formOpen]);
+  useEffect(()=>{const subscription=BackHandler.addEventListener('hardwareBackPress',()=>{if(historyOpen){setHistoryOpen(false);return true;}if(p.notificationsOpen){p.onCloseNotifications?.();return true;}if(accountScreen){setAccountScreen(null);return true;}if(editingProfile){setEditingProfile(false);return true;}if(editingStore){setEditingStore(false);return true;}if(formOpen){resetProductForm();return true;}const previous=tabHistory.current.pop();if(previous){setTabState(previous);p.onIndexChange?.(previous==='overview');return true;}return false;});return()=>subscription.remove();},[historyOpen,p.notificationsOpen,p.onCloseNotifications,p.onIndexChange,accountScreen,editingProfile,editingStore,formOpen]);
   const loadProfile=async()=>{if(!p.authorized)return;setProfileLoading(true);setProfileError('');try{const loaded=await api.get<VendorProfile>('/vendor/profile',p.token);setProfile(loaded);p.onStoreName(loaded.name);const user=await api.get<VendorUserProfile>('/auth/profile',p.token);setAccount(user);setProfileDraft({name:user.name,phone:user.phone??''});}catch(e){setProfileError(e instanceof Error?e.message:'Could not load account details.');}finally{setProfileLoading(false);}};
   const loadCatalog=async()=>{setProductsLoading(true);setProductsError('');try{setProducts(await api.get<VendorProduct[]>('/vendor/products',p.token));}catch(e){setProductsError(e instanceof Error?e.message:'Could not load products.');}finally{setProductsLoading(false);}};
   useEffect(()=>{void loadProfile();},[p.token,p.authorized]);
@@ -92,7 +92,7 @@ export default function VendorWorkspace(p:Props){
   const toggleProduct=async(product:VendorProduct)=>{try{await api.patch(`/vendor/products/${encodeURIComponent(product.id)}`,{available:!product.available},p.token);await loadCatalog();}catch(e){setProductsError(e instanceof Error?e.message:'Could not update this product.');}};
 
   const pendingReview=profile?.status==='PENDING_REVIEW';
-  if(p.notificationsOpen)return <OperationsNotificationsScreen role="Vendor" items={p.notifications} unreadCount={p.unreadNotifications} loading={p.notificationsLoading} error={p.notificationsError} colors={c} onBack={()=>p.onCloseNotifications?.()} onRefresh={p.onReloadNotifications} onReadAll={p.onReadAllNotifications} onOpen={item=>{p.onReadNotification(item);p.onCloseNotifications?.();setTab('orders');}}/>;
+  if(p.notificationsOpen)return <OperationsNotificationsScreen items={p.notifications} unreadCount={p.unreadNotifications} loading={p.notificationsLoading} error={p.notificationsError} colors={c} onBack={()=>p.onCloseNotifications?.()} onRefresh={p.onReloadNotifications} onReadAll={p.onReadAllNotifications} onOpen={item=>{p.onReadNotification(item);p.onCloseNotifications?.();setTab('orders');}}/>;
   if(profileLoading)return <View style={s.loading}><ActivityIndicator color={c.green}/></View>;
   if((!profile&&!storeDetailsSkipped)||editingStore)return <View style={s.flex}><ScrollView style={s.flex} contentContainerStyle={s.content}>{profileError?<Text style={s.error}>{profileError}</Text>:null}{p.authorized&&profile?.status!=='APPROVED'&&!pendingReviewDismissed&&<View style={s.review}><View style={s.reviewHeader}><Text style={s.reviewTitle}>Store application · {profile?.status?.replaceAll('_',' ').toLowerCase()??'not submitted'}</Text><Pressable accessibilityRole="button" accessibilityLabel="Dismiss application review notice" onPress={()=>setPendingReviewDismissed(true)} hitSlop={8}><Ionicons name="close" size={18} color={c.muted}/></Pressable></View><Text style={s.copy}>Complete your store details. We will review your business before products can go live.</Text></View>}<VendorStoreProfileForm token={p.token} profile={profile} authorized={p.authorized} colors={c} onAuthorized={p.onAuthorized} onSaved={next=>{setProfile(next);setProfileError('');setStoreDetailsSkipped(false);p.onStoreName(next.name);setEditingStore(false);setNotice('Store details saved.');}} onCancel={()=>{setEditingStore(false);if(!profile)setStoreDetailsSkipped(true);}} cancelTitle={profile?'Back to dashboard':'Skip for now'}/>{notice?<Text style={s.success}>{notice}</Text>:null}</ScrollView>{p.authorized&&(approved||pendingReview)&&<RoleTabBar role="VENDOR" active="account" onSelect={()=>setEditingStore(false)} colors={c}/>}</View>;
 
@@ -167,11 +167,6 @@ export default function VendorWorkspace(p:Props){
           <View style={s.accountQuickCopy}><Text style={s.accountQuickTitle}>Wallet</Text><Text style={s.accountQuickDetail}>Payouts & balance</Text></View>
           <Ionicons name="chevron-forward" size={16} color={c.muted}/>
         </Pressable>
-        <Pressable accessibilityRole="button" onPress={()=>setAddressesOpen(true)} style={s.accountQuickTile}>
-          <View style={s.accountQuickIcon}><Ionicons name="location-outline" size={20} color={c.green}/></View>
-          <View style={s.accountQuickCopy}><Text style={s.accountQuickTitle}>Addresses</Text><Text style={s.accountQuickDetail}>Pickup locations</Text></View>
-          <Ionicons name="chevron-forward" size={16} color={c.muted}/>
-        </Pressable>
         <Pressable accessibilityRole="button" onPress={()=>setAccountScreen('password')} style={s.accountQuickTile}>
           <View style={s.accountQuickIcon}><Ionicons name="shield-checkmark-outline" size={20} color={c.green}/></View>
           <View style={s.accountQuickCopy}><Text style={s.accountQuickTitle}>Security</Text><Text style={s.accountQuickDetail}>Password & access</Text></View>
@@ -205,7 +200,7 @@ export default function VendorWorkspace(p:Props){
       {notice?<Text style={s.success}>{notice}</Text>:null}
       <Pressable accessibilityRole="button" onPress={p.onSignOut} style={s.logout}><Ionicons name="log-out-outline" size={18} color={c.isDark?'#f0877a':'#a34232'}/><Text style={s.logoutText}>Log out</Text></Pressable>
     </>}
-  </ScrollView><RoleTabBar role="VENDOR" active={tab} onSelect={value=>setTab(value as VendorTab)} colors={c}/>{addressesOpen&&<VendorSavedAddresses token={p.token} colors={c} onClose={()=>setAddressesOpen(false)}/>}<Modal visible={historyOpen} animationType="slide" onRequestClose={()=>setHistoryOpen(false)}>
+  </ScrollView><RoleTabBar role="VENDOR" active={tab} onSelect={value=>setTab(value as VendorTab)} colors={c}/><Modal visible={historyOpen} animationType="slide" onRequestClose={()=>setHistoryOpen(false)}>
     <SafeAreaView style={s.historySafe}>
       <View style={s.historyHeader}>
         <Pressable accessibilityRole="button" accessibilityLabel="Back to orders" onPress={()=>setHistoryOpen(false)} style={s.historyBackButton}>
@@ -278,7 +273,7 @@ function ProductRow({product,token,colors:c,onRefresh,onToggle,onEdit,onDelete}:
 }
 function ProfileAction({icon,title,onPress,c,last=false}:{icon:string;title:string;onPress:()=>void;c:AppColors;last?:boolean}){
   const s=styles(c);
-  const detail=title==='Edit profile'?'Your personal contact details':title==='Edit store details'?'Business information and operating hours':title==='Saved addresses'?'Store delivery locations':title==='Change password'?'Keep your account secure':title==='Settings'?'Appearance and app preferences':title==='Help & support'?'Get help with your workspace':'Learn about Smile Operations';
+  const detail=title==='Edit profile'?'Your personal contact details':title==='Edit store details'?'Business information and operating hours':title==='Change password'?'Keep your account secure':title==='Settings'?'Appearance and app preferences':title==='Help & support'?'Get help with your workspace':'Learn about Smile Operations';
   return <Pressable accessibilityRole="button" accessibilityHint={`Opens ${title.toLowerCase()}`} onPress={onPress} style={({pressed})=>[s.profileAction,!last&&s.profileActionDivider,pressed&&{opacity:.72}]}>
     <View style={s.profileActionIcon}><Ionicons name={icon} size={18} color={c.green}/></View>
     <View style={s.profileActionCopy}><Text style={s.profileActionTitle}>{title}</Text><Text style={s.profileActionDetail}>{detail}</Text></View>
@@ -355,9 +350,9 @@ const styles=(c:AppColors)=>StyleSheet.create({
   historyAction:{width:40,height:40,alignItems:'center',justifyContent:'center',borderRadius:vendorRadius.md,backgroundColor:c.mint},
   orderSegment:{minHeight:48,flexDirection:'row',gap:4,padding:4,borderRadius:vendorRadius.md,borderWidth:1,borderColor:c.line,backgroundColor:c.cream},
   orderSegmentItem:{flex:1,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:5,paddingHorizontal:6,borderRadius:vendorRadius.sm},
-  orderSegmentActive:{backgroundColor:c.card,shadowColor:'#153a2b',shadowOpacity:.08,shadowRadius:5,shadowOffset:{width:0,height:2},elevation:2},
+  orderSegmentActive:{backgroundColor:c.green,shadowOpacity:0,elevation:0},
   orderSegmentText:{fontSize:12,fontWeight:'700',color:c.muted},
-  orderSegmentTextActive:{color:c.green,fontWeight:'900'},
+  orderSegmentTextActive:{color:'white',fontWeight:'900'},
   orderSegmentCount:{minWidth:18,height:18,paddingHorizontal:5,borderRadius:9,alignItems:'center',justifyContent:'center',backgroundColor:c.line},
   orderSegmentCountActive:{backgroundColor:c.mint},
   orderSegmentCountText:{fontSize:10,fontWeight:'800',color:c.muted},
@@ -385,7 +380,7 @@ const styles=(c:AppColors)=>StyleSheet.create({
   historyChipActive:{backgroundColor:c.green,borderColor:c.green},
   historyChipText:{fontSize:11,fontWeight:'800',color:c.muted},
   historyChipTextActive:{color:'white'},
-  hero:{padding:vendorSpace.lg,backgroundColor:c.isDark?'#194c3a':c.green,borderRadius:vendorRadius.xl,overflow:'hidden'},
+  hero:{padding:vendorSpace.lg,backgroundColor:c.green,borderRadius:vendorRadius.md,overflow:'hidden'},
   heroTitle:{color:'white',fontSize:22,fontWeight:'900',letterSpacing:-.4},
   metrics:{flexDirection:'row',alignItems:'stretch',marginTop:vendorSpace.lg,paddingVertical:vendorSpace.md,borderRadius:vendorRadius.md,backgroundColor:'rgba(255,255,255,.11)'},
   metric:{flex:1,alignItems:'center',justifyContent:'center'},
@@ -438,8 +433,8 @@ const styles=(c:AppColors)=>StyleSheet.create({
   error:{color:c.isDark?'#f0877a':'#a34232',fontSize:12,lineHeight:17,marginTop:vendorSpace.sm},
   accountSection:{fontSize:9,fontWeight:'900',letterSpacing:1.2,color:c.green,marginTop:vendorSpace.sm,marginBottom:-vendorSpace.xs},
   accountGroup:{paddingHorizontal:vendorSpace.sm,borderWidth:1,borderColor:c.line,borderRadius:vendorRadius.lg,backgroundColor:c.card,overflow:'hidden'},
-  accountHero:{position:'relative',overflow:'hidden',padding:vendorSpace.lg,borderRadius:vendorRadius.xl,backgroundColor:c.isDark?'#194c3a':c.green},
-  accountHeroGlow:{position:'absolute',top:-95,right:-35,width:210,height:210,borderRadius:105,backgroundColor:'rgba(255,255,255,.07)'},
+  accountHero:{position:'relative',overflow:'hidden',padding:vendorSpace.lg,borderRadius:vendorRadius.md,backgroundColor:c.green},
+  accountHeroGlow:{display:'none'},
   accountHeroTop:{flexDirection:'row',alignItems:'center',gap:vendorSpace.sm},
   storeAvatar:{width:58,height:58,borderRadius:vendorRadius.lg,borderWidth:1,borderColor:'rgba(255,255,255,.28)',backgroundColor:'rgba(255,255,255,.12)'},
   storeAvatarFallback:{width:58,height:58,alignItems:'center',justifyContent:'center',borderRadius:vendorRadius.lg,borderWidth:1,borderColor:'rgba(255,255,255,.28)',backgroundColor:'rgba(255,255,255,.12)'},

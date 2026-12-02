@@ -166,8 +166,8 @@ const styles=(c:AppColors)=>{
   const fieldSurface=c.isDark?c.cream:'#f2f6f4';
   return StyleSheet.create({
   form:{gap:vendorSpace.md},
-  hero:{position:'relative',overflow:'hidden',padding:vendorSpace.lg,borderRadius:vendorRadius.xl,backgroundColor:c.isDark?'#194c3a':c.green},
-  heroGlow:{position:'absolute',top:-70,right:-40,width:190,height:190,borderRadius:95,backgroundColor:'rgba(255,255,255,.08)'},
+  hero:{position:'relative',overflow:'hidden',padding:vendorSpace.lg,borderRadius:vendorRadius.md,backgroundColor:c.green},
+  heroGlow:{display:'none'},
   heroTop:{flexDirection:'row',alignItems:'center',gap:10},
   heroIcon:{width:40,height:40,alignItems:'center',justifyContent:'center',borderRadius:vendorRadius.md,backgroundColor:'rgba(255,255,255,.14)'},
   heroEyebrow:{fontSize:9,fontWeight:'900',letterSpacing:1.2,color:'#d8e9df'},

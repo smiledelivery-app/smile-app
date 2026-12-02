@@ -18,7 +18,8 @@ import OrdersScreen from '../tabs/OrdersScreen';
 import WalletScreen from '../tabs/WalletScreen';
 import TabBar from '../components/TabBar';
 import { api } from '../services/api';
-import { formatMoney as money, makeIdempotencyKey } from '../utils/format';
+import { formatMoney as money, formatOrderNumber, makeIdempotencyKey } from '../utils/format';
+import { formatCustomerOrderStatus } from '../utils/orders';
 import { darkColors, lightColors, type AppColors } from '../theme/colors';
 import { customerPalette, customerRadius } from '../theme/customer';
 import type { CustomerScreen, CustomerTab } from './types';
@@ -29,6 +30,7 @@ import type { CartLine } from '../types/cart';
 import AddressPickerModal, { type SavedAddress } from '../screens/AddressPickerModal';
 import PaystackCheckoutModal from '../tabs/PaystackCheckoutModal';
 import OrderDetailScreen from '../screens/OrderDetailScreen';
+import ChatScreen from '../screens/chat/ChatScreen';
 import NotificationsScreen from '../screens/NotificationsScreen';
 import WalletActivityScreen from '../screens/WalletActivityScreen';
 import AccountScreen from '../settings/AccountScreen';
@@ -53,6 +55,7 @@ const SecureStore={
 };
 
 type PopularProduct={product:Product;vendor:Vendor};
+type ChatContext={orderId:string;riderId:string;riderName:string;riderPhone:string|null;riderAvatarUrl:string|null;riderOnline:boolean};
 const demoRecentSearches=['Suya','Green Bowl','Yaba'];
 const selectedAddressStorageKey=(userId:string)=>Platform.OS==='web'?`makanza-customer-selected-address-v1:${userId}`:`makanza-customer-selected-address-v1-${userId}`;
 const isFavoriteProduct=(value:unknown):value is FavoriteProduct=>{
@@ -118,6 +121,7 @@ export default function App(){
   const [recentSearches,setRecentSearches]=useState<string[]>(mobileEnv.demoMode?demoRecentSearches:[]);
   const [favoriteVendorIds,setFavoriteVendorIds]=useState<string[]>(mobileEnv.demoMode?['demo-vendor-ada','demo-vendor-green']:[]);
   const [favoriteProducts,setFavoriteProducts]=useState<FavoriteProduct[]>([]);
+  const [menuInitialProductId,setMenuInitialProductId]=useState<string|null>(null);
   const [newsletter,setNewsletter]=useState(false);
   const [colorMode,setColorMode]=useState<'light'|'dark'>('light');
   const [onboardingReady,setOnboardingReady]=useState(false);
@@ -128,6 +132,7 @@ export default function App(){
   const [selectedAddress,setSelectedAddress]=useState<SavedAddress|null>(null);
   const [addressPicker,setAddressPicker]=useState(false);
   const [detailOrder,setDetailOrder]=useState<CustomerOrder|null>(null);
+  const [chatContext,setChatContext]=useState<ChatContext|null>(null);
   const [demoCancellationMeter,setDemoCancellationMeter]=useState({day:'',count:0});
   const [autoRefresh,setAutoRefresh]=useState(true);
   const colors=colorMode==='dark'?darkColors:lightColors;
@@ -245,14 +250,14 @@ export default function App(){
       setNotice(reason instanceof Error?`Could not delete notification: ${reason.message}`:'Could not delete notification.');
     }
   };
-  const isPushPermitted=Platform.OS!=='web'&&!isRunningInExpoGo()&&process.env.EXPO_PUBLIC_ENABLE_PUSH!=='false';
+  const isPushPermitted=Platform.OS!=='web'&&!isRunningInExpoGo()&&process.env.EXPO_PUBLIC_ENABLE_PUSH==='true';
   useEffect(()=>{
     if(!token||!isPushPermitted)return;
     let active=true;
     void (async()=>{
       try{
         const Notifications=await import('expo-notifications');
-        if(Platform.OS==='android')await Notifications.setNotificationChannelAsync('default',{name:'Smile updates',importance:Notifications.AndroidImportance.MAX});
+        if(Platform.OS==='android')await Notifications.setNotificationChannelAsync('default',{name:'Smile updates',importance:Notifications.AndroidImportance.MAX,sound:'default',enableVibrate:true});
         let permission=await Notifications.getPermissionsAsync();
         if(!permission.granted)permission=await Notifications.requestPermissionsAsync();
         if(!permission.granted)return;
@@ -286,7 +291,7 @@ export default function App(){
   useEffect(()=>{if(screen==='notifications'&&token)void loadNotifications(token);},[screen,token,loadNotifications]);
   const cancelCustomerOrder=async(orderId:string,reason:CancellationReason,details:string)=>{if(mobileEnv.demoMode){const day=new Intl.DateTimeFormat('en-CA',{timeZone:'Africa/Lagos',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());if(demoCancellationMeter.day===day&&demoCancellationMeter.count>=3){setError('You reached today’s 3 cancellation limit and cannot place another order today.');return;}setDemoCancellationMeter(current=>({day,count:(current.day===day?current.count:0)+1}));setOrders(rows=>rows.map(order=>order.id===orderId?{...order,status:'CANCELLED',events:[...order.events,{id:`demo-cancel-${Date.now()}`,status:'CANCELLED',createdAt:new Date().toISOString(),note:`Cancelled: ${details||reason.replace(/_/g,' ').toLowerCase()}`}]}:order));setNotice('Sample order cancelled locally.');return;}if(!token)return;setBusy(true);setError('');try{const cancelled=await api.post<{id:string;status:string}>(`/orders/${encodeURIComponent(orderId)}/cancel`,{reason,details:details||undefined},token);if(pendingPaymentOrder?.id===orderId){setPendingPaymentOrder(null);setPaymentPickerVisible(false);setOrderCheckout(null);}setNotice(cancelled.status==='REFUNDED'?'Order cancelled and refunded to your Smile wallet.':cancelled.status==='REFUND_PENDING'?'Order cancelled. Your Paystack refund is being processed.':'Order cancelled. Your reason was recorded.');await loadOrders(token);}catch(e){setError(e instanceof Error?e.message:'Could not cancel this order.');}finally{setBusy(false);}};
   useEffect(()=>{let active=true;if(!vendors.length){setPopularProducts([]);setPopularLoading(false);setPopularError('');return()=>{active=false;};}setPopularLoading(true);setPopularError('');Promise.all(vendors.slice(0,4).map(async vendor=>({vendor,products:await api.get<Product[]>(`/vendors/${encodeURIComponent(vendor.id)}/products`,token)}))).then(groups=>{if(active)setPopularProducts(groups.flatMap(group=>group.products.map(product=>({vendor:group.vendor,product}))));}).catch(reason=>{if(active)setPopularError(reason instanceof Error?reason.message:'Could not load popular items.');}).finally(()=>{if(active)setPopularLoading(false);});return()=>{active=false;};},[vendors]);
-  useEffect(()=>{if((screen!=='orders'&&screen!=='order-detail')||!token||!autoRefresh)return;const timer=setInterval(()=>void loadOrders(token,true),10000);return()=>clearInterval(timer);},[screen,token,loadOrders,autoRefresh]);
+  useEffect(()=>{  if((screen!=='orders'&&screen!=='order-detail'&&screen!=='chat')||!token||(screen!=='chat'&&!autoRefresh))return;const timer=setInterval(()=>void loadOrders(token,true),10000);return()=>clearInterval(timer);},[screen,token,loadOrders,autoRefresh]);
 
   useEffect(()=>{let active=true;void loadVendors('',token).finally(()=>{if(active)setCatalogReady(true);});return()=>{active=false;};},[token]);
   useEffect(()=>{let active=true;void (async()=>{try{if(mobileEnv.demoMode)return;const saved=await SecureStore.getItemAsync('makanza-session');if(!saved)return;let body:Session;try{body=JSON.parse(saved) as Session;}catch{await SecureStore.deleteItemAsync('makanza-session');return;}if(!body?.token||!body.user?.roles?.includes('CUSTOMER')){await SecureStore.deleteItemAsync('makanza-session');return;}if(active){setSession(body);}try{const identity=await api.get<{userId:string;roles:string[];isDemo:boolean}>('/auth/me',body.token);if(!identity.roles.includes('CUSTOMER')){await SecureStore.deleteItemAsync('makanza-session');if(active){setSession(null);setNotice('This account does not have customer access.');}}else if(active)setSession({...body,user:{...body.user,roles:identity.roles,isDemo:identity.isDemo}});}catch(e){if(e instanceof ApiError&&e.status===401){await SecureStore.deleteItemAsync('makanza-session');if(active){setSession(null);}}else if(active)setNotice(e instanceof Error?e.message:'Could not validate your saved session. Continuing with the saved account.');}}finally{if(active)setAuthReady(true);}})();return()=>{active=false;};},[]);
@@ -465,13 +470,19 @@ export default function App(){
     timer=setTimeout(()=>void checkPayment(),8000);
     return()=>{active=false;if(timer!==null)clearTimeout(timer);};
   },[orderCheckout,token,loadOrders]);
-  const openVendor=async(vendor:Vendor)=>{setActiveVendor(vendor);setProducts([]);setScreen('menu');};
+  const openVendor=async(vendor:Vendor,productId?:string)=>{setMenuInitialProductId(productId??null);setActiveVendor(vendor);setProducts([]);setScreen('menu');};
   const openNotification=async(item:NotificationInboxItem)=>{
     await markNotificationRead(item);
     if(!item.orderId)return;
     let order=orders.find(row=>row.id===item.orderId);
     if(!order&&token){try{const latest=await api.get<CustomerOrder[]>('/orders',token);setOrders(latest);order=latest.find(row=>row.id===item.orderId);}catch(reason){setError(reason instanceof Error?reason.message:'Could not load this order.');}}
-    if(order){setDetailOrder(order);setScreen('order-detail');}
+    if(order){
+      setDetailOrder(order);
+      if(item.type==='CHAT_MESSAGE'&&token&&order.delivery?.riderId&&order.delivery.riderName){
+        setChatContext({orderId:order.id,riderId:order.delivery.riderId,riderName:order.delivery.riderName,riderPhone:order.delivery.riderPhone??null,riderAvatarUrl:null,riderOnline:false});
+        setScreen('chat');
+      }else setScreen('order-detail');
+    }
     else setScreen('orders');
   };
   const signOut=async()=>{if(token&&pushToken)try{await api.delete('/notifications/devices',token,{token:pushToken});}catch(reason){setNotice(reason instanceof Error?`Push device could not be unregistered: ${reason.message}`:'Push device could not be unregistered.');}if(token)void api.post('/auth/logout',{},token).catch(()=>undefined);setPushToken('');await SecureStore.deleteItemAsync('makanza-session');setSession(null);setSelectedAddress(null);setOrders([]);setNotificationInbox({items:[],unreadCount:0});setNotice('You have signed out.');setScreen('home');};
@@ -501,11 +512,12 @@ export default function App(){
     {screen==='home'&&<HomeScreen vendors={vendors} userLocation={homeLocation} popularProducts={popularProducts} popularLoading={popularLoading} popularError={popularError} loading={loading} error={error} query={query} dark={isDark} customerName={profileSession.user.name==='Guest'?undefined:profileSession.user.name.split(/\s+/)[0]} onQuery={setQuery} onSearch={(term)=>{const searchTerm=term??query;recordRecentSearch(searchTerm);setScreen('search');void loadVendors(searchTerm);}} onOpen={openVendor} onRetry={()=>void loadVendors(query)}/>}
     {screen==='search'&&<SearchScreen query={query} recentSearches={recentSearches} vendors={vendors} loading={loading&&vendors.length===0} error={error} dark={isDark} onQuery={setQuery} onSearch={(term)=>{const searchTerm=term??query;setQuery(searchTerm);recordRecentSearch(searchTerm);void loadVendors(searchTerm);}} onBack={goBack} onRecentSearch={term=>{setQuery(term);recordRecentSearch(term);void loadVendors(term);}} onClearRecent={clearRecentSearches} onOpen={openVendor} onRetry={()=>void loadVendors(query)}/> }
     {screen==='wallet'&&<WalletScreen token={token??null} demoMode={mobileEnv.demoMode} colors={colors} onBack={goBack} onSignIn={()=>setScreen('profile')} onHistory={()=>setScreen('wallet-activity')}/>}
-    {screen==='menu'&&<VendorMenuScreen vendor={activeVendor} products={products} loading={loading&&products.length===0} error={error} dark={isDark} userLocation={homeLocation} favoriteVendor={!!activeVendor&&favoriteVendorIds.includes(activeVendor.id)} favoriteProductIds={favoriteProducts.filter(item=>item.vendor.id===activeVendor?.id).map(item=>item.id)} cartCount={cart.reduce((n,l)=>n+l.quantity,0)} cartTotalMinor={subtotal} onOpenCart={()=>setCartVisible(true)} onBack={goBack} onRetry={()=>activeVendor&&setActiveVendor({...activeVendor})} onAdd={add} onToggleVendorFavorite={()=>activeVendor&&toggleFavorite(activeVendor.id)} onToggleProductFavorite={product=>activeVendor&&toggleProductFavorite(product,activeVendor)}/>}
-    <CartScreen visible={cartVisible} onClose={()=>setCartVisible(false)} lines={cart} subtotal={subtotal} quote={cartQuote} quoteLoading={cartQuoteLoading} address={selectedAddress?`${selectedAddress.line1}, ${selectedAddress.city}`:''} locationLabel={selectedAddress?.label??'Choose a delivery location'} hasPinnedLocation={hasDeliveryCoordinates(selectedAddress)} busy={busy} error={error} hasAccount={!!session||mobileEnv.demoMode} dark={isDark} demoMode={mobileEnv.demoMode} pendingPayment={!!pendingPaymentOrder} onPickAddress={()=>{setOpenCartAfterAddress(true);setCartVisible(false);setAddressPicker(true);}} onQuantity={(lineId,delta)=>setCart(lines=>lines.flatMap(line=>line.id===lineId?line.quantity+delta<=0?[]:[{...line,quantity:line.quantity+delta}]:[line]))} onPlaceOrder={()=>void placeOrder()} onContinuePayment={()=>{setCartVisible(false);setPaymentError('');setPaymentPickerVisible(true);}} onBrowse={()=>setCartVisible(false)} onSignIn={()=>{setCartVisible(false);setScreen('profile');}}/>
-    {screen==='orders'&&<OrdersScreen orders={orders} loading={loading} error={error} hasAccount={!!session||mobileEnv.demoMode} dark={isDark} onRetry={()=>token&&void loadOrders(token)} onSignIn={()=>setScreen('profile')} onOpen={order=>{setDetailOrder(order);setScreen('order-detail');}} onCancel={(id,reason,details)=>void cancelCustomerOrder(id,reason,details)} onPayOrder={order=>{setPendingPaymentOrder({id:order.id,totalMinor:order.totalMinor,subtotalMinor:order.subtotalMinor,deliveryFeeMinor:order.deliveryFeeMinor,serviceFeeMinor:order.serviceFeeMinor,deliveryDistanceMeters:order.deliveryDistanceMeters});setPaymentError('');setPaymentPickerVisible(true);}}/>}
+    {screen==='menu'&&<VendorMenuScreen vendor={activeVendor} products={products} loading={loading&&products.length===0} error={error} dark={isDark} userLocation={homeLocation} favoriteVendor={!!activeVendor&&favoriteVendorIds.includes(activeVendor.id)} favoriteProductIds={favoriteProducts.filter(item=>item.vendor.id===activeVendor?.id).map(item=>item.id)} initialProductId={menuInitialProductId} cartCount={cart.reduce((n,l)=>n+l.quantity,0)} cartTotalMinor={subtotal} onOpenCart={()=>setCartVisible(true)} onBack={goBack} onRetry={()=>activeVendor&&setActiveVendor({...activeVendor})} onAdd={add} onToggleVendorFavorite={()=>activeVendor&&toggleFavorite(activeVendor.id)} onToggleProductFavorite={product=>activeVendor&&toggleProductFavorite(product,activeVendor)}/>}
+    <CartScreen visible={cartVisible} onClose={()=>setCartVisible(false)} lines={cart} subtotal={subtotal} quote={cartQuote} quoteLoading={cartQuoteLoading} address={selectedAddress?`${selectedAddress.line1}, ${selectedAddress.city}`:''} locationLabel={selectedAddress?.label??'Choose a delivery location'} hasPinnedLocation={hasDeliveryCoordinates(selectedAddress)} busy={busy} error={error} hasAccount={!!session||mobileEnv.demoMode} dark={isDark} demoMode={mobileEnv.demoMode} pendingPayment={!!pendingPaymentOrder} onPickAddress={()=>{setOpenCartAfterAddress(true);setCartVisible(false);setAddressPicker(true);}} onQuantity={(lineId,delta)=>setCart(lines=>lines.flatMap(line=>line.id===lineId?line.quantity+delta<=0?[]:[{...line,quantity:line.quantity+delta}]:[line]))} onCancelCart={()=>setCart([])} onPlaceOrder={()=>void placeOrder()} onContinuePayment={()=>{setCartVisible(false);setPaymentError('');setPaymentPickerVisible(true);}} onBrowse={()=>setCartVisible(false)} onSignIn={()=>{setCartVisible(false);setScreen('profile');}}/>
+    {screen==='orders'&&<OrdersScreen orders={orders} token={token??null} loading={loading} error={error} hasAccount={!!session||mobileEnv.demoMode} dark={isDark} onRetry={()=>token&&void loadOrders(token)} onSignIn={()=>setScreen('profile')} onOpen={order=>{setDetailOrder(order);setScreen('order-detail');}} onCancel={(id,reason,details)=>void cancelCustomerOrder(id,reason,details)} onPayOrder={order=>{setPendingPaymentOrder({id:order.id,totalMinor:order.totalMinor,subtotalMinor:order.subtotalMinor,deliveryFeeMinor:order.deliveryFeeMinor,serviceFeeMinor:order.serviceFeeMinor,deliveryDistanceMeters:order.deliveryDistanceMeters});setPaymentError('');setPaymentPickerVisible(true);}}/>}
     {screen==='notifications'&&<NotificationsScreen items={notificationInbox.items} unreadCount={notificationInbox.unreadCount} loading={notificationsLoading} error={notificationsError} hasAccount={!!session} colors={colors} onRetry={()=>token&&void loadNotifications(token)} onSignIn={()=>setScreen('profile')} onOpen={item=>void openNotification(item)} onRemove={item=>void deleteNotification(item)} onReadAll={()=>void markAllNotificationsRead()} onBack={goBack}/>}
-    {screen==='order-detail'&&detailOrder&&<OrderDetailScreen order={orders.find(x=>x.id===detailOrder.id)??detailOrder} colors={colors} token={token??null} demoMode={mobileEnv.demoMode} onBack={goBack}/>}
+    {screen==='order-detail'&&detailOrder&&<OrderDetailScreen order={orders.find(x=>x.id===detailOrder.id)??detailOrder} colors={colors} token={token??null} demoMode={mobileEnv.demoMode} onBack={goBack} onMessageRider={rider=>{setChatContext({orderId:detailOrder.id,riderId:rider.id,riderName:rider.name,riderPhone:rider.phone,riderAvatarUrl:null,riderOnline:rider.online});setScreen('chat');}}/>}
+    {screen==='chat'&&detailOrder&&chatContext&&token&&<ChatScreen token={token} orderId={chatContext.orderId} riderName={chatContext.riderName} riderAvatarUrl={chatContext.riderAvatarUrl} riderPhone={chatContext.riderPhone} riderOnline={chatContext.riderOnline} orderContext={`Order #${formatOrderNumber((orders.find(x=>x.id===detailOrder.id)??detailOrder).displayNumber,detailOrder.id)} · ${formatCustomerOrderStatus(orders.find(x=>x.id===detailOrder.id)??detailOrder)}`} chatClosed={!['RIDER_ASSIGNED','PICKED_UP'].includes((orders.find(x=>x.id===detailOrder.id)??detailOrder).status)} colors={colors} onBack={goBack}/>}
     {screen==='wallet-activity'&&token&&<WalletActivityScreen token={token} colors={colors} onBack={goBack}/>}
     {screen==='password'&&token&&<PasswordSettingsScreen token={token} colors={colors} onBack={goBack}/>}
     {screen==='account'&&<AccountScreen session={profileSession} colors={colors} guest={!session} onBack={goBack} onEdit={()=>setScreen('profile-edit')} onPassword={()=>setScreen('password')} onPrivacy={()=>setScreen('privacy')} onDeleteAccount={()=>setScreen('delete-account')} onSignOut={()=>void signOut()} onSignIn={()=>setScreen('profile')}/>}
@@ -513,7 +525,7 @@ export default function App(){
     {screen==='profile-edit'&&session&&<EditProfileScreen session={session} colors={colors} demoMode={false} onBack={goBack} onSaved={saveProfile}/>}
     {screen==='profile-edit'&&!session&&mobileEnv.demoMode&&<EditProfileScreen session={profileSession} colors={colors} demoMode onBack={goBack} onSaved={saveProfile}/>}
     {screen==='profile-edit'&&!session&&!mobileEnv.demoMode&&<AccountInfoScreen kind="account-required" colors={colors} onBack={goBack}/>}
-    {screen==='favorites'&&<FavoritesScreen colors={colors} vendors={vendors} favoriteIds={favoriteVendorIds} products={favoriteProducts} onBack={goBack} onOpen={openVendor} onToggleVendor={toggleFavorite} onToggleProduct={removeProductFavorite}/>}
+    {screen==='favorites'&&<FavoritesScreen colors={colors} token={token??null} vendors={vendors} favoriteIds={favoriteVendorIds} products={favoriteProducts} onBack={goBack} onOpen={openVendor} onOpenProduct={(vendor,productId)=>void openVendor(vendor,productId)} onToggleVendor={toggleFavorite} onToggleProduct={removeProductFavorite}/>}
     {(screen==='help'||screen==='about'||screen==='privacy')&&<AccountInfoScreen kind={screen} colors={colors} onBack={goBack}/>}
     {screen==='delete-account'&&token&&<DeleteAccountScreen token={token} colors={colors} onBack={goBack} onDeleted={()=>void completeAccountDeletion()}/>}
     {screen==='delete-account'&&!token&&<AccountInfoScreen kind="account-required" colors={colors} onBack={goBack}/>}

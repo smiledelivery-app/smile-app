@@ -7,14 +7,14 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "androidStatusBar": { "barStyle": "dark-content", "backgroundColor": "#ffffff", "translucent": false },
+    "androidStatusBar": { "barStyle": "dark-content", "backgroundColor": "#fbfbfa", "translucent": false },
     "newArchEnabled": true,
     "plugins": [
       ["expo-splash-screen", {
         "image": "./assets/splash-icon.png",
         "imageWidth": 200,
         "resizeMode": "contain",
-        "backgroundColor": "#228B22",
+        "backgroundColor": "#00666f",
         "dark": {
           "image": "./assets/splash-icon.png",
           "backgroundColor": "#0A120E"
@@ -23,7 +23,7 @@
       "expo-secure-store",
       ["expo-location", { "locationWhenInUsePermission": "Smile uses your location while you are online or completing an assigned delivery." }],
       ["expo-image-picker", { "photosPermission": "Smile lets you choose store and product photos." }],
-      ["expo-notifications", { "color": "#228B22" }]
+      ["expo-notifications", { "color": "#00666f" }]
     ],
     "ios": { "supportsTablet": true, "bundleIdentifier": "ng.smile.operations", "icon": "./assets/icon.png" },
     "android": {
@@ -31,7 +31,7 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "monochromeImage": "./assets/adaptive-icon-monochrome.png",
-        "backgroundColor": "#228B22"
+        "backgroundColor": "#00666f"
       }
     },
     "web": { "bundler": "metro", "favicon": "./assets/favicon.png" }

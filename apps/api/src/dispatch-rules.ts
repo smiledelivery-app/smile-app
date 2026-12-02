@@ -1,6 +1,12 @@
 export type RiderCandidate={id:string;latitude:number;longitude:number;serviceArea:string};
 export type NearbyRider=RiderCandidate&{pickupDistanceKm:number};
 
+export const MAX_PENDING_RIDER_OFFERS=7;
+
+export function ridersWithOfferCapacity<T extends {id:string}>(riders:readonly T[],pendingCounts:ReadonlyMap<string,number>):T[] {
+  return riders.filter(rider=>(pendingCounts.get(rider.id)??0)<MAX_PENDING_RIDER_OFFERS);
+}
+
 export function selectGlobalDispatchRiders<T extends {id:string}>(riders:T[],previouslyOffered:Set<string>,expiredOffers:Set<string>):T[] {
   const firstOffers=riders.filter(rider=>!previouslyOffered.has(rider.id)&&!expiredOffers.has(rider.id));
   return firstOffers.length?firstOffers:riders.filter(rider=>!previouslyOffered.has(rider.id));

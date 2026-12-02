@@ -1,6 +1,6 @@
 import { AppText as Text } from '@makanza/mobile-ui';
 import type { OrderQuote } from '@makanza/mobile-core';
-import { Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '../components/AppIcon';
 import type { CartLine } from '../types/cart';
@@ -24,6 +24,7 @@ type Props = {
   demoMode: boolean;
   pendingPayment: boolean;
   onQuantity: (lineId: string, delta: number) => void;
+  onCancelCart: () => void;
   onPlaceOrder: () => void;
   onContinuePayment: () => void;
   onBrowse: () => void;
@@ -65,7 +66,7 @@ export default function CartScreen(p: Props) {
           <ScrollView style={{ flex: 1 }} contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
             {p.lines.length === 0 ? (
               <View style={s.empty}>
-                <View style={s.emptyIcon}><Ionicons name="basket-outline" size={30} color={c.primary} /></View>
+                <View style={s.emptyIcon}><Ionicons name="cart-outline" size={30} color={c.primary} /></View>
                 <Text style={s.emptyTitle}>Your bag is empty</Text>
                 <Text style={s.muted}>Find something lovely from a kitchen nearby.</Text>
                 <Pressable accessibilityRole="button" onPress={p.onClose} style={s.browse}>
@@ -89,9 +90,11 @@ export default function CartScreen(p: Props) {
                     const unit = line.product.priceMinor + line.addons.reduce((sum, x) => sum + x.addon.priceMinor * x.quantity, 0);
                     return (
                       <View key={line.id} style={[s.line, index < p.lines.length - 1 && s.lineDivider]}>
-                        <View style={s.itemIcon}><Ionicons name="restaurant-outline" size={19} color={c.primary} /></View>
+                        {line.product.imageUrl
+                          ? <Image accessibilityLabel={line.product.name} source={{ uri: line.product.imageUrl }} resizeMode="cover" style={s.itemImage} />
+                          : <View style={s.itemIcon}><Ionicons name="restaurant-outline" size={19} color={c.primary} /></View>}
                         <View style={s.copy}>
-                          <Text style={s.itemName}>{line.product.name}</Text>
+                          <Text numberOfLines={1} style={s.itemName}>{line.product.name}</Text>
                           {line.addons.map(x => (
                             <Text key={x.addon.id} style={s.addon}>+ {x.quantity} × {x.addon.name}</Text>
                           ))}
@@ -125,7 +128,7 @@ export default function CartScreen(p: Props) {
                 </View>
 
                 <Pressable accessibilityRole="button" accessibilityLabel="Add more items to bag" onPress={p.onClose} style={({ pressed }) => [s.addMore, pressed && s.pressed]}>
-                  <Ionicons name="add-circle-outline" size={18} color={c.primary} />
+                  <Ionicons name="add" size={19} color={c.primary} />
                   <Text style={s.addMoreText}>Add more items</Text>
                 </Pressable>
 
@@ -188,17 +191,22 @@ export default function CartScreen(p: Props) {
               </View>
               <Text style={s.footerAmount}>{money(p.quote?.totalMinor ?? p.subtotal)}</Text>
             </View>
-            <Pressable
-              accessibilityRole="button"
-              disabled={p.busy}
-              onPress={p.pendingPayment ? p.onContinuePayment : p.hasPinnedLocation ? (p.hasAccount ? p.onPlaceOrder : p.onSignIn) : p.onPickAddress}
-              style={({ pressed }) => [s.checkout, p.busy && s.disabled, pressed && !p.busy && s.pressed]}
-            >
-              <Text style={s.checkoutText}>
-                {p.busy ? 'Processing…' : p.pendingPayment ? 'Continue to payment' : !p.hasPinnedLocation ? 'Choose delivery location' : p.hasAccount ? 'Review and place order' : 'Sign in to continue'}
-              </Text>
-              <Ionicons name="arrow-forward" size={19} color="white" />
-            </Pressable>
+            <View style={s.checkoutActions}>
+              <Pressable accessibilityRole="button" onPress={p.pendingPayment ? p.onClose : p.onCancelCart} style={({ pressed }) => [s.cancelButton, pressed && s.pressed]}>
+                <Text style={s.cancelButtonText}>{p.pendingPayment ? 'Close' : 'Cancel'}</Text>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                disabled={p.busy}
+                onPress={p.pendingPayment ? p.onContinuePayment : p.hasPinnedLocation ? (p.hasAccount ? p.onPlaceOrder : p.onSignIn) : p.onPickAddress}
+                style={({ pressed }) => [s.checkout, p.busy && s.disabled, pressed && !p.busy && s.pressed]}
+              >
+                <Text style={s.checkoutText}>
+                  {p.busy ? 'Processing…' : p.pendingPayment ? 'Continue to payment' : !p.hasPinnedLocation ? 'Choose delivery location' : p.hasAccount ? 'Review and place order' : 'Sign in to continue'}
+                </Text>
+                <Ionicons name="arrow-forward" size={19} color="white" />
+              </Pressable>
+            </View>
             <Text style={s.note}>{p.demoMode ? 'Development checkout is isolated and does not charge money.' : 'Pay securely with your Smile wallet or Paystack.'}</Text>
           </View>}
         </View>
@@ -386,11 +394,17 @@ const styles = (c: ReturnType<typeof customerPalette>) => StyleSheet.create({
     borderBottomColor: c.border,
   },
   itemIcon: {
-    width: 36,
-    height: 36,
+    width: 54,
+    height: 54,
     borderRadius: customerRadius.sm,
     alignItems: 'center',
     justifyContent: 'center',
+    backgroundColor: c.surfaceAlt,
+  },
+  itemImage: {
+    width: 54,
+    height: 54,
+    borderRadius: customerRadius.sm,
     backgroundColor: c.surfaceAlt,
   },
   copy: {
@@ -571,6 +585,7 @@ const styles = (c: ReturnType<typeof customerPalette>) => StyleSheet.create({
     color: c.danger,
   },
   checkout: {
+    flex: 1,
     minHeight: 52,
     flexDirection: 'row',
     justifyContent: 'center',
@@ -578,7 +593,28 @@ const styles = (c: ReturnType<typeof customerPalette>) => StyleSheet.create({
     gap: 9,
     borderRadius: customerRadius.md,
     backgroundColor: c.primary,
+  },
+  checkoutActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
     marginTop: 16,
+  },
+  cancelButton: {
+    minHeight: 52,
+    minWidth: 82,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 15,
+    borderWidth: 1,
+    borderColor: c.border,
+    borderRadius: customerRadius.md,
+    backgroundColor: c.surface,
+  },
+  cancelButtonText: {
+    fontSize: 12,
+    fontWeight: '800',
+    color: c.muted,
   },
   checkoutFooter: {
     paddingHorizontal: customerSpace.lg,

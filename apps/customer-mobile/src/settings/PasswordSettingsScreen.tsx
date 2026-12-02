@@ -29,18 +29,15 @@ export default function PasswordSettingsScreen({token,colors:c,onBack}:Props){
   return <View style={s.screen}>
     <BackHeader title="Change password" subtitle="Keep your account secure" colors={c} onBack={onBack}/>
     <ScrollView contentContainerStyle={s.page} keyboardShouldPersistTaps="handled">
-      <View style={s.securityCard}>
-        <View style={s.securityIcon}><Ionicons name="shield-checkmark-outline" size={23} color={customerPalette(c).primary}/></View>
+      <View style={s.securityIntro}>
         <Text style={s.cardTitle}>A stronger password, a safer account</Text>
         <Text style={s.body}>Choose a unique password with at least 10 characters. Other sessions will be signed out after the change.</Text>
       </View>
       {done&&<View style={s.success}><Ionicons name="checkmark-circle-outline" size={20} color={customerPalette(c).primary}/><Text style={s.successText}>Your password was changed. This device remains signed in.</Text></View>}
-      <View style={s.formCard}>
-        <Text style={s.formHeading}>PASSWORD DETAILS</Text>
-        <Field label="Current password" value={current} onChangeText={setCurrent} c={c}/>
-        <Field label="New password" value={next} onChangeText={setNext} c={c}/>
-        <Field label="Confirm new password" value={confirm} onChangeText={setConfirm} c={c}/>
-      </View>
+      <Text style={s.formHeading}>PASSWORD DETAILS</Text>
+      <Field label="Current password" value={current} onChangeText={setCurrent} c={c}/>
+      <Field label="New password" value={next} onChangeText={setNext} c={c}/>
+      <Field label="Confirm new password" value={confirm} onChangeText={setConfirm} c={c}/>
       {error?<Text style={s.error}>{error}</Text>:null}
       <Pressable disabled={busy} onPress={()=>void save()} style={({pressed})=>[s.button,busy&&{opacity:.6},pressed&&!busy&&{opacity:.84}]}>
         {busy?<ActivityIndicator color="white"/>:<Text style={s.buttonText}>Update password</Text>}
@@ -66,14 +63,12 @@ const styles=(colors:AppColors)=>{
   return StyleSheet.create({
     screen:{flex:1,backgroundColor:c.canvas},
     page:{padding:customerSpace.lg,paddingBottom:customerSpace.xxl},
-    securityCard:{padding:17,borderRadius:customerRadius.lg,backgroundColor:c.primarySoft},
-    securityIcon:{width:43,height:43,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.md,backgroundColor:c.surface},
-    cardTitle:{fontSize:16,lineHeight:22,fontWeight:'900',color:c.ink,marginTop:13},
+    securityIntro:{marginBottom:7},
+    cardTitle:{fontSize:16,lineHeight:22,fontWeight:'900',color:c.ink},
     body:{fontSize:11,lineHeight:18,color:c.muted,marginTop:5},
     success:{flexDirection:'row',alignItems:'center',gap:9,padding:12,marginTop:13,borderRadius:customerRadius.md,backgroundColor:c.primarySoft},
     successText:{flex:1,fontSize:11,lineHeight:16,fontWeight:'700',color:c.primary},
-    formCard:{padding:15,marginTop:14,borderWidth:1,borderColor:c.border,borderRadius:customerRadius.lg,backgroundColor:c.surface},
-    formHeading:{fontSize:9,fontWeight:'900',letterSpacing:1,color:c.primary},
+    formHeading:{fontSize:9,fontWeight:'900',letterSpacing:1,color:c.primary,marginTop:customerSpace.lg},
     button:{minHeight:50,alignItems:'center',justifyContent:'center',backgroundColor:c.primary,borderRadius:customerRadius.md,marginTop:customerSpace.lg},
     buttonText:{fontSize:13,fontWeight:'900',color:'white'},
     error:{fontSize:11,lineHeight:17,color:c.danger,marginTop:12},

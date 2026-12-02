@@ -139,7 +139,7 @@ const createStyles = (colors: AppColors) => StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingVertical: 9, borderTopWidth: 1, borderTopColor: colors.line },
   productCopy: { flex: 1 },
   pill: { alignSelf: 'flex-start', fontSize: 10, fontWeight: '900', color: colors.muted, backgroundColor: colors.cream, paddingHorizontal: 9, paddingVertical: 6, borderRadius:0, overflow: 'hidden' },
-  pillOn: { color: colors.green, backgroundColor: colors.isDark ? '#263923' : '#e9f3d7' },
+  pillOn: { color: colors.green, backgroundColor: colors.mint },
   actions: { flexDirection: 'row', gap: 9 },
   secondaryButton: { minHeight: 42, marginTop: 8, paddingHorizontal: 14, borderRadius:0, borderWidth: 1, borderColor: colors.line, alignItems: 'center', justifyContent: 'center' },
   secondaryButtonText: { fontSize: 13, fontWeight: '800', color: colors.green },

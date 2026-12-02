@@ -53,6 +53,10 @@ enum DeliveryStatus {
   UNASSIGNED
   EXCEPTION
 }
+enum ChatSender {
+  CUSTOMER
+  RIDER
+}
 enum RiderOfferStatus {
   PENDING
   ACCEPTED
@@ -102,6 +106,7 @@ model User {
   pushDevices PushDevice[]
   paymentSettingsUpdates PaymentSettings[]
   pendingPhoneLogin PendingPhoneLogin?
+  chatMessages DeliveryChatMessage[]
 }
 
 model PendingPhoneSignup {
@@ -439,8 +444,23 @@ model Delivery {
   order Order @relation(fields:[orderId], references:[id], onDelete:Cascade)
   assignedRider RiderProfile? @relation(fields:[assignedRiderId], references:[id], onDelete:SetNull)
   offers RiderOffer[]
+  messages DeliveryChatMessage[]
   @@index([status,createdAt])
   @@index([assignedRiderId,status])
+}
+
+model DeliveryChatMessage {
+  id String @id @default(cuid())
+  deliveryId String
+  senderId String
+  sender ChatSender
+  clientMessageId String
+  text String @db.VarChar(2000)
+  createdAt DateTime @default(now())
+  delivery Delivery @relation(fields:[deliveryId], references:[id], onDelete:Cascade)
+  senderUser User @relation(fields:[senderId], references:[id], onDelete:Cascade)
+  @@unique([deliveryId,senderId,clientMessageId])
+  @@index([deliveryId,createdAt,id])
 }
 
 model RiderOffer {

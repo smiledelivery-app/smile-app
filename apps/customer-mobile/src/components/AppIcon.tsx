@@ -64,12 +64,13 @@ import {
   UsersRound,
   WalletCards,
   X,
+  ChevronUp,
   type LucideIcon,
 } from 'lucide-react-native';
 
 type IconProps={name:string;size?:number;color?:string;strokeWidth?:number};
 const icons:Record<string,LucideIcon>={
-  add:Plus,'arrow-back':ArrowLeft,'arrow-forward':ArrowRight,'arrow-top-left':ArrowUpLeft,'chevron-back':ChevronLeft,'chevron-forward':ChevronRight,'chevron-down':ChevronDown,
+  add:Plus,'arrow-back':ArrowLeft,'arrow-forward':ArrowRight,'arrow-top-left':ArrowUpLeft,'chevron-back':ChevronLeft,'chevron-forward':ChevronRight,'chevron-down':ChevronDown,'chevron-up':ChevronUp,
   close:X,'create-outline':Pencil,heart:Heart,'heart-outline':Heart,history:History,'language-outline':Languages,
   'location-outline':MapPin,'log-out-outline':LogOut,'log-in-outline':LogIn,'call-outline':Phone,'phone-portrait-outline':Smartphone,'person-outline':CircleUserRound,'people-outline':UsersRound,'megaphone-outline':Megaphone,'receipt-outline':ReceiptText,
   'refresh-outline':RefreshCw,'restaurant-outline':Utensils,'search-outline':Search,'wallet-outline':WalletCards,

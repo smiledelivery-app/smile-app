@@ -13,6 +13,9 @@ ALTER TABLE "Order" ALTER COLUMN "displayNumber" SET NOT NULL;
 CREATE UNIQUE INDEX "Order_displayNumber_key" ON "Order"("displayNumber");
 
 CREATE SEQUENCE "Order_displayNumber_seq";
-SELECT setval('"Order_displayNumber_seq"', COALESCE((SELECT MAX("displayNumber") FROM "Order"), 0), true);
-ALTER SEQUENCE "Order_displayNumber_seq" OWNED BY "Order"."displayNumber";
+SELECT setval(
+  '"Order_displayNumber_seq"',
+  COALESCE((SELECT MAX("displayNumber") FROM "Order"), 1),
+  (SELECT MAX("displayNumber") FROM "Order") IS NOT NULL
+);ALTER SEQUENCE "Order_displayNumber_seq" OWNED BY "Order"."displayNumber";
 ALTER TABLE "Order" ALTER COLUMN "displayNumber" SET DEFAULT nextval('"Order_displayNumber_seq"');

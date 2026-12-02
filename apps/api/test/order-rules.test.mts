@@ -13,7 +13,7 @@ import {
   SERVICE_FEE_MINOR,
 } from '../src/order-rules.ts';
 import { canAccessDemoFeatures, catalogSource, shouldUseMockCheckout, vendorIsOpenAfterReview } from '../src/catalog-rules.ts';
-import { distanceKm, nearestEligibleRiders, rankRidersByRoadDistance, selectGlobalDispatchRiders } from '../src/dispatch-rules.ts';
+import { distanceKm, nearestEligibleRiders, rankRidersByRoadDistance, ridersWithOfferCapacity, selectGlobalDispatchRiders } from '../src/dispatch-rules.ts';
 import { computeDrivingDistances, computeDrivingRoute, geocodeAddress, GoogleMapsError } from '../src/google-maps.ts';
 import { createProofCode, proofSubject } from '../src/proof-codes.ts';
 import { initializePaystackTransaction, verifyPaystackSignature } from '../src/paystack.ts';
@@ -100,6 +100,12 @@ test('rider dispatch uses pickup proximity, service area, prior offers, and near
   assert.deepEqual(selected.map(rider=>rider.id),['near']);
   assert.ok(distanceKm(6.4474,3.4723,6.4500,3.4700)<1);
   assert.equal(nearestEligibleRiders(riders,origin,'Lagos',new Set(),0.1).length,1);
+});
+
+test('riders can hold up to seven pending delivery offers at once',()=>{
+  const riders=[{id:'none'},{id:'six'},{id:'seven'},{id:'eight'}];
+  const pendingCounts=new Map([['six',6],['seven',7],['eight',8]]);
+  assert.deepEqual(ridersWithOfferCapacity(riders,pendingCounts).map(rider=>rider.id),['none','six']);
 });
 
 test('road distance ranking uses route distances, excludes unreachable or over-radius riders, and caps offers',()=>{

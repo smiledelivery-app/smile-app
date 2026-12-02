@@ -6,12 +6,12 @@ if(envFile)dotenv.config({path:envFile});
 import cors from 'cors';
 import express, { type Request } from 'express';
 import helmet from 'helmet';
-import { PrismaClient, Role, VendorStatus, OrderStatus, DeliveryStatus, RiderOfferStatus, SupportTicketCategory, SupportTicketStatus, Prisma } from '@prisma/client';
+import { PrismaClient, Role, VendorStatus, OrderStatus, DeliveryStatus, ChatSender, RiderOfferStatus, SupportTicketCategory, SupportTicketStatus, Prisma } from '@prisma/client';
 import { createCipheriv, createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { calculateDeliveryFeeMinor, calculateOrderAmounts, canCustomerCancelOrder, canVendorTransition, DEFAULT_PAYMENT_FEE_SETTINGS, resolvePaymentFeeSettings } from './order-rules.js';
 import { canAccessDemoFeatures, catalogSource, shouldUseMockCheckout, vendorIsOpenAfterReview } from './catalog-rules.js';
-import { distanceKm, nearestEligibleRiders, rankRidersByRoadDistance, selectGlobalDispatchRiders } from './dispatch-rules.js';
+import { distanceKm, MAX_PENDING_RIDER_OFFERS, nearestEligibleRiders, rankRidersByRoadDistance, ridersWithOfferCapacity, selectGlobalDispatchRiders } from './dispatch-rules.js';
 import { drivingRoute, geocode, geocodingConfigured, GoogleMapsError, placesConfigured, resolveAddressPlace, routesConfigured, routeDistances, suggestPlaces } from './google-map-service.js';
 import { createProofCode, proofSubject } from './proof-codes.js';
 import { createRiderNinUploadSignature, createRiderProfileImageUploadSignature, createVendorImageUploadSignature, MediaProviderError } from './media.js';
@@ -24,6 +24,7 @@ import { createNotifications, dispatchPushNotifications, logNotificationError, n
 import { vendorOperatingHoursInput } from './vendor-hours.js';
 import { riderApplicationInput } from './rider-application.js';
 import { riderPiiEncryptionKey } from './rider-pii.js';
+import { chatMessageInput, chatSenderFor } from './chat-rules.js';
 
 const configuredPiiKey=process.env.RIDER_PII_ENCRYPTION_KEY?.trim();
 const accessSecret=process.env.JWT_ACCESS_SECRET?.trim();
@@ -178,10 +179,13 @@ async function dispatchDeliveryOffers(deliveryId:string) {
   const blockedFromReoffer=new Set(delivery.offers.filter(offer=>offer.status!==RiderOfferStatus.EXPIRED).map(offer=>offer.riderId));
   const expiredOfferRiders=new Set(delivery.offers.filter(offer=>offer.status===RiderOfferStatus.EXPIRED).map(offer=>offer.riderId));
   const freshSince=new Date(Date.now()-10*60_000);
-  const riderWhere:Prisma.RiderProfileWhereInput={status:VendorStatus.APPROVED,available:true,user:{isDemo:false},offers:{none:{status:RiderOfferStatus.PENDING,expiresAt:{gt:new Date()}}},deliveries:{none:{status:{in:[DeliveryStatus.ASSIGNED,DeliveryStatus.PICKED_UP]}}}};
+  const riderWhere:Prisma.RiderProfileWhereInput={status:VendorStatus.APPROVED,available:true,user:{isDemo:false},deliveries:{none:{status:{in:[DeliveryStatus.ASSIGNED,DeliveryStatus.PICKED_UP]}}}};
   if(riderDispatchMode==='proximity')riderWhere.location={is:{updatedAt:{gte:freshSince}}};
   const candidateRiders=await prisma.riderProfile.findMany({where:riderWhere,include:{location:true}});
-  const riders=(await Promise.all(candidateRiders.map(async rider=>({rider,count:await cancellationCount(rider.userId)})))).filter(item=>item.count<cancellationLimits.RIDER).map(item=>item.rider);
+  const pendingOfferCounts=candidateRiders.length?await prisma.riderOffer.groupBy({by:['riderId'],where:{riderId:{in:candidateRiders.map(rider=>rider.id)},status:RiderOfferStatus.PENDING,expiresAt:{gt:new Date()}},_count:{_all:true}}):[];
+  const pendingOfferCountByRider=new Map(pendingOfferCounts.map(item=>[item.riderId,item._count._all]));
+  const eligibleRiders=ridersWithOfferCapacity(candidateRiders,pendingOfferCountByRider);
+  const riders=(await Promise.all(eligibleRiders.map(async rider=>({rider,count:await cancellationCount(rider.userId)})))).filter(item=>item.count<cancellationLimits.RIDER).map(item=>item.rider);
   let offerRecipients:{rider:(typeof riders)[number];meters:number|null}[]=[];
   if(riderDispatchMode==='global'){
     offerRecipients=selectGlobalDispatchRiders(riders,blockedFromReoffer,expiredOfferRiders).map(rider=>({rider,meters:null}));
@@ -214,36 +218,44 @@ async function dispatchDeliveryOffers(deliveryId:string) {
   }
   if(!offerRecipients.length) { await prisma.delivery.updateMany({where:{id:deliveryId,assignedRiderId:null},data:{status:DeliveryStatus.UNASSIGNED}});return 0; }
   const expiresAt=new Date(Date.now()+120_000);
-  const createdCount=await prisma.$transaction(async tx=>{
+  const dispatchResult=await prisma.$transaction(async tx=>{
     const current=await tx.delivery.findUnique({where:{id:deliveryId},include:{offers:{where:{status:RiderOfferStatus.PENDING,expiresAt:{gt:new Date()}},select:{id:true}}}});
-    if(!current||current.assignedRiderId||current.offers.length)return 0;
+    if(!current||current.assignedRiderId||current.offers.length)return {offersSent:0,riderIds:[] as string[]};
+    const activeOfferCounts=await tx.riderOffer.groupBy({by:['riderId'],where:{riderId:{in:offerRecipients.map(({rider})=>rider.id)},status:RiderOfferStatus.PENDING,expiresAt:{gt:new Date()}},_count:{_all:true}});
+    const activeOfferCountByRider=new Map(activeOfferCounts.map(item=>[item.riderId,item._count._all]));
+    const availableRiderIds=new Set(ridersWithOfferCapacity(offerRecipients.map(({rider})=>rider),activeOfferCountByRider).map(rider=>rider.id));
     let offersSent=0;
+    const sentRiderIds:string[]=[];
     for(const {rider,meters} of offerRecipients){
+      if(!availableRiderIds.has(rider.id))continue;
       const existing=delivery.offers.find(offer=>offer.riderId===rider.id);
       if(existing){
         if(existing.status===RiderOfferStatus.EXPIRED){
           const reopened=await tx.riderOffer.updateMany({where:{id:existing.id,status:RiderOfferStatus.EXPIRED},data:{status:RiderOfferStatus.PENDING,pickupDistanceMeters:meters,expiresAt}});
           offersSent+=reopened.count;
+          if(reopened.count)sentRiderIds.push(rider.id);
         }
       }else{
         const created=await tx.riderOffer.createMany({data:[{deliveryId,riderId:rider.id,pickupDistanceMeters:meters,expiresAt}],skipDuplicates:true});
         offersSent+=created.count;
+        if(created.count)sentRiderIds.push(rider.id);
       }
     }
-    if(!offersSent)return 0;
+    if(!offersSent)return {offersSent:0,riderIds:[] as string[]};
     await tx.delivery.updateMany({where:{id:deliveryId,assignedRiderId:null},data:{status:DeliveryStatus.OFFERING}});
-    return offersSent;
+    return {offersSent,riderIds:sentRiderIds};
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
-  if(createdCount){
+  if(dispatchResult.offersSent){
     const shortId=String(delivery.order.displayNumber).padStart(9,'0');
-    const messages:NotificationInput[]=offerRecipients.map(({rider})=>({
+    const sentRiderIds=new Set(dispatchResult.riderIds);
+    const messages:NotificationInput[]=offerRecipients.filter(({rider})=>sentRiderIds.has(rider.id)).map(({rider})=>({
       userId:rider.userId,title:'New delivery available',
       body:`Pickup at ${vendor.name} · Order #${shortId}. Open the app to review this offer.`,
       type:'RIDER_OFFER',orderId:delivery.order.id,eventKey:`rider-offer:${deliveryId}:${rider.userId}:${expiresAt.getTime()}`,
     }));
     try{await createNotifications(prisma,messages);}catch(error){logNotificationError('rider_offer_notification_persistence_failed',error);}
   }
-  return createdCount;
+  return dispatchResult.offersSent;
 }
 async function dispatchWaitingDeliveries() {
   const now=new Date();
@@ -1150,11 +1162,13 @@ app.post('/api/v1/rider/offers/:offerId/accept',requireUser,requireRole(Role.RID
     const rider=await prisma.riderProfile.findUnique({where:{userId:req.auth!.userId}});if(!rider||rider.status!==VendorStatus.APPROVED||!rider.available)return res.status(403).json({error:{code:'RIDER_UNAVAILABLE',message:'An approved, available rider is required to accept an offer.'}});
     const offer=await prisma.riderOffer.findFirst({where:{id:routeParam(req,'offerId'),riderId:rider.id}});if(!offer)return res.status(404).json({error:{code:'OFFER_NOT_FOUND',message:'This offer is no longer available.'}});if(offer.status!==RiderOfferStatus.PENDING||offer.expiresAt<=new Date())return res.status(409).json({error:{code:'OFFER_EXPIRED',message:'This offer has expired.'}});
     const delivery=await prisma.$transaction(async tx=>{
+      const activeDelivery=await tx.delivery.findFirst({where:{assignedRiderId:rider.id,status:{in:[DeliveryStatus.ASSIGNED,DeliveryStatus.PICKED_UP]}},select:{id:true}});
+      if(activeDelivery)throw new Error('ACTIVE_DELIVERY_IN_PROGRESS');
       const assigned=await tx.delivery.updateMany({where:{id:offer.deliveryId,status:DeliveryStatus.OFFERING,assignedRiderId:null},data:{assignedRiderId:rider.id,status:DeliveryStatus.ASSIGNED,assignedAt:new Date()}});
       if(assigned.count!==1)throw new Error('OFFER_ALREADY_ASSIGNED');
       const accepted=await tx.riderOffer.updateMany({where:{id:offer.id,status:RiderOfferStatus.PENDING,expiresAt:{gt:new Date()}},data:{status:RiderOfferStatus.ACCEPTED}});
       if(accepted.count!==1)throw new Error('OFFER_EXPIRED');
-      await tx.riderOffer.updateMany({where:{deliveryId:offer.deliveryId,id:{not:offer.id},status:RiderOfferStatus.PENDING},data:{status:RiderOfferStatus.EXPIRED}});
+      await tx.riderOffer.updateMany({where:{status:RiderOfferStatus.PENDING,OR:[{deliveryId:offer.deliveryId,id:{not:offer.id}},{riderId:rider.id}]},data:{status:RiderOfferStatus.EXPIRED}});
       const related=await tx.delivery.findUniqueOrThrow({where:{id:offer.deliveryId},include:{order:true}});
       const changed=await tx.order.updateMany({where:{id:related.orderId,status:OrderStatus.READY_FOR_PICKUP},data:{status:OrderStatus.RIDER_ASSIGNED}});if(changed.count!==1)throw new Error('ORDER_STATE_CONFLICT');
       await tx.orderStatusEvent.create({data:{orderId:related.orderId,status:OrderStatus.RIDER_ASSIGNED,actorId:req.auth!.userId}});
@@ -1165,7 +1179,7 @@ app.post('/api/v1/rider/offers/:offerId/accept',requireUser,requireRole(Role.RID
       return res.json({data:{...delivery,pickupCode:vendorPickupOtp(delivery.id,rider.id)}});
     }
     return res.json({data:delivery});
-  }catch(error){if(error instanceof Error&&['OFFER_ALREADY_ASSIGNED','OFFER_EXPIRED','ORDER_STATE_CONFLICT'].includes(error.message))return res.status(409).json({error:{code:error.message,message:'The offer is no longer available. Refresh your offers.'}});if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2034')return res.status(409).json({error:{code:'OFFER_ALREADY_ASSIGNED',message:'Another rider accepted this delivery first.'}});return next(error);}
+  }catch(error){if(error instanceof Error&&error.message==='ACTIVE_DELIVERY_IN_PROGRESS')return res.status(409).json({error:{code:error.message,message:'Complete your active delivery before accepting another offer.'}});if(error instanceof Error&&['OFFER_ALREADY_ASSIGNED','OFFER_EXPIRED','ORDER_STATE_CONFLICT'].includes(error.message))return res.status(409).json({error:{code:error.message,message:'The offer is no longer available. Refresh your offers.'}});if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2034')return res.status(409).json({error:{code:'OFFER_ALREADY_ASSIGNED',message:'Another rider accepted this delivery first.'}});return next(error);}
 });
 app.post('/api/v1/rider/offers/:offerId/reject',requireUser,requireRole(Role.RIDER),async(req:AuthRequest,res,next)=>{
   try{
@@ -1878,11 +1892,81 @@ app.post('/api/v1/orders/:orderId/cancel',requireUser,requireRole(Role.CUSTOMER)
 app.post('/api/v1/vendor/orders/:orderId/cancel',requireUser,requireRole(Role.VENDOR),(req:AuthRequest,res,next)=>cancellationRoute(req,res,next,'VENDOR'));
 app.post('/api/v1/rider/deliveries/:deliveryId/cancel',requireUser,requireRole(Role.RIDER),(req:AuthRequest,res,next)=>cancellationRoute(req,res,next,'RIDER'));
 
+async function findActiveChatDelivery(orderId:string,userId:string){
+  return prisma.delivery.findFirst({
+    where:{
+      orderId,
+      status:{in:activeDeliveryStatuses},
+      OR:[
+        {order:{is:{customerId:userId}}},
+        {assignedRider:{is:{userId}}},
+      ],
+    },
+    select:{id:true,orderId:true,status:true,order:{select:{customerId:true}},assignedRider:{select:{userId:true}}},
+  });
+}
+function chatMessageResponse(message:{id:string;clientMessageId:string;sender:ChatSender;text:string;createdAt:Date},orderId:string){
+  return{
+    id:message.id,
+    clientMessageId:message.clientMessageId,
+    orderId,
+    sender:message.sender===ChatSender.CUSTOMER?'customer':'rider',
+    text:message.text,
+    createdAt:message.createdAt.toISOString(),
+    status:'sent' as const,
+  };
+}
+app.get('/api/v1/chat/orders/:orderId/messages',requireUser,async(req:AuthRequest,res,next)=>{
+  try{
+    const orderId=routeParam(req,'orderId');
+    const delivery=await findActiveChatDelivery(orderId,req.auth!.userId);
+    if(!delivery)return res.status(404).json({error:{code:'CHAT_UNAVAILABLE',message:'Chat is available only to the customer and assigned rider during an active delivery.'}});
+    if(!chatSenderFor({deliveryStatus:delivery.status,customerUserId:delivery.order.customerId,assignedRiderUserId:delivery.assignedRider?.userId??null,userId:req.auth!.userId}))return res.status(404).json({error:{code:'CHAT_UNAVAILABLE',message:'Chat is available only to the customer and assigned rider during an active delivery.'}});
+    const rows=await prisma.deliveryChatMessage.findMany({
+      where:{deliveryId:delivery.id},
+      orderBy:[{createdAt:'desc'},{id:'desc'}],
+      take:100,
+      select:{id:true,clientMessageId:true,sender:true,text:true,createdAt:true},
+    });
+    return res.json({data:rows.reverse().map(message=>chatMessageResponse(message,orderId))});
+  }catch(error){return next(error);}
+});
+app.post('/api/v1/chat/orders/:orderId/messages',requireUser,async(req:AuthRequest,res,next)=>{
+  const input=chatMessageInput.safeParse(req.body);
+  if(!input.success)return res.status(400).json({error:{code:'INVALID_CHAT_MESSAGE',message:'Enter a message of up to 2,000 characters.'}});
+  try{
+    const orderId=routeParam(req,'orderId');
+    const delivery=await findActiveChatDelivery(orderId,req.auth!.userId);
+    if(!delivery)return res.status(404).json({error:{code:'CHAT_UNAVAILABLE',message:'Chat is available only to the customer and assigned rider during an active delivery.'}});
+    const senderKind=chatSenderFor({deliveryStatus:delivery.status,customerUserId:delivery.order.customerId,assignedRiderUserId:delivery.assignedRider?.userId??null,userId:req.auth!.userId});
+    if(!senderKind)return res.status(404).json({error:{code:'CHAT_UNAVAILABLE',message:'Chat is available only to the customer and assigned rider during an active delivery.'}});
+    const sender=senderKind==='CUSTOMER'?ChatSender.CUSTOMER:ChatSender.RIDER;
+    const message=await prisma.deliveryChatMessage.upsert({
+      where:{deliveryId_senderId_clientMessageId:{deliveryId:delivery.id,senderId:req.auth!.userId,clientMessageId:input.data.clientMessageId}},
+      update:{},
+      create:{deliveryId:delivery.id,senderId:req.auth!.userId,sender,clientMessageId:input.data.clientMessageId,text:input.data.text},
+      select:{id:true,clientMessageId:true,sender:true,text:true,createdAt:true},
+    });
+    const recipientUserId=sender===ChatSender.CUSTOMER?delivery.assignedRider?.userId:delivery.order.customerId;
+    if(recipientUserId){
+      void createNotifications(prisma,[{
+        userId:recipientUserId,
+        title:sender===ChatSender.CUSTOMER?'New message from your customer':'New message from your rider',
+        body:'Open your active delivery to view the message.',
+        type:'CHAT_MESSAGE',
+        orderId,
+        eventKey:`chat:${delivery.id}:${req.auth!.userId}:${input.data.clientMessageId}`,
+      }]).catch(error=>logNotificationError('chat_message_notification_failed',error));
+    }
+    return res.json({data:chatMessageResponse(message,orderId)});
+  }catch(error){return next(error);}
+});
+
 app.get('/api/v1/orders',requireUser,requireRole(Role.CUSTOMER),async (req:AuthRequest,res,next) => {
   try {
     const rows=await prisma.order.findMany({where:{customerId:req.auth!.userId},orderBy:{createdAt:'desc'},take:50,include:{items:{include:{addons:true,product:{select:{imageUrl:true}}}},vendor:{select:{id:true,name:true}},events:{select:{id:true,status:true,note:true,createdAt:true},orderBy:{createdAt:'asc'}},delivery:{include:{assignedRider:{include:{user:{select:{name:true,phone:true}}}}}}}});
     const hasProofSecret=Boolean(deliveryProofSecret());
-    const data=rows.map(({delivery,...order})=>{const riderVisible=Boolean(delivery?.assignedRiderId&&activeDeliveryStatuses.includes(delivery.status));return{...order,delivery:delivery?{status:delivery.status,assignedAt:delivery.assignedAt,riderName:riderVisible?delivery.assignedRider?.user.name??null:null,riderPhone:riderVisible?delivery.assignedRider?.user.phone??null:null,riderVehicleType:riderVisible?delivery.assignedRider?.vehicleType??null:null}:null,deliveryCode:hasProofSecret&&delivery?.assignedRiderId&&activeDeliveryStatuses.includes(delivery.status)?deliveryOtp(delivery.id,delivery.assignedRiderId):null};});
+    const data=rows.map(({delivery,...order})=>{const riderVisible=Boolean(delivery?.assignedRiderId&&activeDeliveryStatuses.includes(delivery.status));return{...order,delivery:delivery?{status:delivery.status,assignedAt:delivery.assignedAt,riderId:riderVisible?delivery.assignedRiderId:null,riderName:riderVisible?delivery.assignedRider?.user.name??null:null,riderPhone:riderVisible?delivery.assignedRider?.user.phone??null:null,riderVehicleType:riderVisible?delivery.assignedRider?.vehicleType??null:null}:null,deliveryCode:hasProofSecret&&delivery?.assignedRiderId&&activeDeliveryStatuses.includes(delivery.status)?deliveryOtp(delivery.id,delivery.assignedRiderId):null};});
     return res.json({data});
   }
   catch(error) { return next(error); }
@@ -1898,7 +1982,7 @@ app.get('/api/v1/orders/:orderId/tracking',requireUser,requireRole(Role.CUSTOMER
     const rider=location&&Date.now()-location.updatedAt.getTime()<5*60_000
       ?{latitude:Number(location.latitude),longitude:Number(location.longitude),updatedAt:location.updatedAt.toISOString()}
       :null;
-    return res.json({data:{deliveryId:delivery.id,deliveryStatus:delivery.status,vendor:{name:order.vendor.name,latitude:vendorPoint?.latitude??null,longitude:vendorPoint?.longitude??null},customer:{latitude:customerPoint?.latitude??null,longitude:customerPoint?.longitude??null},rider}});
+    return res.json({data:{deliveryId:delivery.id,deliveryStatus:delivery.status,riderId:delivery.assignedRiderId,vendor:{name:order.vendor.name,latitude:vendorPoint?.latitude??null,longitude:vendorPoint?.longitude??null},customer:{latitude:customerPoint?.latitude??null,longitude:customerPoint?.longitude??null},rider}});
   }catch(error){return next(error);}
 });
 app.get('/api/v1/wallet/transactions',requireUser,requireRole(Role.CUSTOMER),async(req:AuthRequest,res,next)=>{

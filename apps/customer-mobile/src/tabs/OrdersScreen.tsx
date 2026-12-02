@@ -1,10 +1,12 @@
 import { AppText as Text, CancellationReasonModal, type CancellationReason } from '@makanza/mobile-ui';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View, type ImageStyle, type StyleProp, type ViewStyle } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import type { CustomerOrder } from '@makanza/mobile-core';
+import type { CustomerOrder, Product } from '@makanza/mobile-core';
 import { Ionicons } from '../components/AppIcon';
+import DeliveryRiderIllustration from '../components/DeliveryRiderIllustration';
+import { api } from '../services/api';
 import { darkColors, lightColors } from '../theme/colors';
 import { customerPalette, customerRadius, customerSpace } from '../theme/customer';
 import { formatOrderNumber } from '../utils/format';
@@ -25,6 +27,7 @@ import {
 
 type Props = {
   orders: CustomerOrder[];
+  token: string | null;
   loading: boolean;
   error: string;
   hasAccount: boolean;
@@ -68,10 +71,10 @@ function OrderItemThumbnail({
   fallbackStyle: StyleProp<ViewStyle>;
   color: string;
 }) {
-  const [failed, setFailed] = useState(false);
+  const imageUri = uri?.trim();
 
-  if (uri && !failed) {
-    return <Image source={{ uri }} style={imageStyle} onError={() => setFailed(true)} />;
+  if (imageUri) {
+    return <Image source={{ uri: imageUri }} resizeMode="cover" style={imageStyle} />;
   }
 
   return (
@@ -92,20 +95,17 @@ function statusTone(order: CustomerOrder) {
 function emptyCopy(tab: OrderTab) {
   if (tab === 'ongoing') {
     return {
-      icon: 'bike-fast' as const,
       title: 'No ongoing orders',
       body: 'Only orders with a confirmed payment that are still on the way appear here.',
     };
   }
   if (tab === 'completed') {
     return {
-      icon: 'check-decagram-outline' as const,
       title: 'No completed orders yet',
       body: 'Orders that have been delivered to you will appear here.',
     };
   }
   return {
-    icon: 'close-circle-outline' as const,
     title: 'No cancelled orders',
     body: 'Cancelled, rejected, or refunded orders will appear here.',
   };
@@ -113,6 +113,7 @@ function emptyCopy(tab: OrderTab) {
 
 export default function OrdersScreen({
   orders,
+  token,
   loading,
   error,
   hasAccount,
@@ -128,6 +129,9 @@ export default function OrdersScreen({
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('all');
   const [cancelOrderId, setCancelOrderId] = useState<string | null>(null);
+  const [productImages, setProductImages] = useState<Record<string, string>>({});
+  const [imageLookupError, setImageLookupError] = useState('');
+  const requestedImageVendors = useRef(new Set<string>());
 
   const colors = dark ? darkColors : lightColors;
   const c = customerPalette(colors);
@@ -138,6 +142,42 @@ export default function OrdersScreen({
   const historyOrders = useMemo(() => filterHistoryOrders(orders, historyFilter), [orders, historyFilter]);
   const unpaidCount = useMemo(() => orders.filter(isOrderUnpaidOrFailed).length, [orders]);
   const cancelTarget = useMemo(() => orders.find(order => order.id === cancelOrderId) ?? null, [orders, cancelOrderId]);
+
+  useEffect(() => {
+    let active = true;
+    const vendorIds = [...new Set(orders.flatMap(order => {
+      const vendorId = order.vendor?.id;
+      return vendorId && order.items.some(item => !item.product?.imageUrl?.trim() && item.productId) ? [vendorId] : [];
+    }))]
+      .filter(vendorId => !requestedImageVendors.current.has(vendorId));
+    if (!vendorIds.length) return () => { active = false; };
+
+    vendorIds.forEach(vendorId => requestedImageVendors.current.add(vendorId));
+    void Promise.all(vendorIds.map(async vendorId => {
+      try {
+        return { vendorId, products: await api.get<Product[]>(`/vendors/${encodeURIComponent(vendorId)}/products`, token ?? undefined) };
+      } catch (reason) {
+        return { vendorId, error: reason instanceof Error ? reason.message : 'Could not load product images.' };
+      }
+    })).then(results => {
+      if (!active) return;
+      const nextImages: Record<string, string> = {};
+      const errors: string[] = [];
+      for (const result of results) {
+        if (result.products) {
+          for (const product of result.products) {
+            if (product.imageUrl?.trim()) nextImages[`${result.vendorId}:${product.id}`] = product.imageUrl;
+          }
+        } else {
+          errors.push(result.error ?? 'Could not load product images.');
+          requestedImageVendors.current.delete(result.vendorId);
+        }
+      }
+      setProductImages(current => ({ ...current, ...nextImages }));
+      setImageLookupError(errors.length ? `Could not refresh some product images: ${errors[0]}` : '');
+    });
+    return () => { active = false; };
+  }, [orders, token]);
 
   const openHistory = () => {
     setHistoryFilter('all');
@@ -151,20 +191,21 @@ export default function OrdersScreen({
     const paymentRetryable = paymentDue || paymentFailed;
     const ongoing = isOrderOngoing(order);
     const completed = isOrderCompleted(order);
+    const compact = ongoing || completed;
     const cancelled = isOrderCancelled(order);
     const statusLabel = formatCustomerOrderStatus(order);
     const progressStep = getOrderProgressStep(order.status);
     const canCancel = canCancelCustomerOrder(order);
-    const displayedItem = order.items.find(item => item.product?.imageUrl) ?? order.items[0];
-    const itemImage = displayedItem?.product?.imageUrl ?? null;
+    const getItemImage = (productId?: string | null, imageUrl?: string | null) =>
+      imageUrl?.trim() || (order.vendor?.id && productId ? productImages[`${order.vendor.id}:${productId}`] ?? null : null);
+    const displayedItem = order.items.find(item => getItemImage(item.productId, item.product?.imageUrl)) ?? order.items[0];
+    const itemImage = displayedItem ? getItemImage(displayedItem.productId, displayedItem.product?.imageUrl) : null;
 
     const ctaLabel = paymentDue
       ? 'Complete payment'
       : paymentFailed
         ? 'Retry payment'
-        : completed
-          ? 'View receipt'
-          : 'View details';
+        : 'View details';
 
     const handlePrimaryPress = () => {
       if (fromHistory) setHistoryOpen(false);
@@ -173,8 +214,8 @@ export default function OrdersScreen({
     };
 
     return (
-      <View key={order.id} style={s.orderWrap}>
-        <View style={s.orderCard}>
+      <View key={order.id} style={[s.orderWrap, fromHistory && s.historyOrderWrap]}>
+        <View style={[s.orderCard, fromHistory && s.historyOrderCard]}>
           <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${order.vendor?.name ?? 'Kitchen order'}, ${statusLabel}`}
@@ -186,7 +227,7 @@ export default function OrdersScreen({
                   : 'Opens order details and receipt.'
             }
             onPress={handlePrimaryPress}
-            style={({ pressed }) => [s.orderMain, ongoing && s.orderMainCompact, pressed && s.pressed]}
+            style={({ pressed }) => [s.orderMain, compact && s.orderMainCompact, fromHistory && s.historyOrderMain, pressed && s.pressed]}
           >
             <View style={s.cardTop}>
               <View style={s.vendorCopy}>
@@ -224,7 +265,34 @@ export default function OrdersScreen({
               </View>
             </View>
 
-            {cancelled ? (
+            {fromHistory ? (
+              <>
+                <View style={s.historyItemRow}>
+                  <OrderItemThumbnail
+                    key={itemImage ?? order.id}
+                    uri={itemImage}
+                    imageStyle={s.historyItemThumbnail}
+                    fallbackStyle={s.historyItemThumbnailFallback}
+                    color={c.primary}
+                  />
+                  <View style={s.historyItemCopy}>
+                    <Text numberOfLines={1} style={s.historyItemName}>
+                      {displayedItem ? `${displayedItem.quantity} × ${displayedItem.nameSnapshot}${order.items.length > 1 ? ` + ${order.items.length - 1} more` : ''}` : 'Your order'}
+                    </Text>
+                    <Text style={s.historyItemMeta}>
+                      {itemCount(order)} {itemCount(order) === 1 ? 'item' : 'items'} · {money(order.totalMinor)}
+                    </Text>
+                  </View>
+                  <Ionicons name="chevron-forward" size={17} color={c.muted} />
+                </View>
+                <View style={s.historyCardAction}>
+                  <Text style={[s.historyCardActionText, tone === 'danger' && s.historyCardActionDanger, tone === 'warning' && s.historyCardActionWarning]}>
+                    {paymentRetryable ? ctaLabel : 'View order details'}
+                  </Text>
+                  <Ionicons name="arrow-forward" size={15} color={tone === 'danger' ? c.danger : tone === 'warning' ? c.warning : c.primary} />
+                </View>
+              </>
+            ) : cancelled ? (
               <View style={s.cancelledDetails}>
                 <View style={s.cancelledCopy}>
                   <Text style={s.cancelledMeta}>
@@ -236,8 +304,8 @@ export default function OrdersScreen({
               </View>
             ) : (
               <>
-                {ongoing ? (
-                  <View style={s.ongoingItem}>
+                {compact ? (
+                  <View style={s.compactItem}>
                     <OrderItemThumbnail
                       key={itemImage ?? order.id}
                       uri={itemImage}
@@ -245,12 +313,12 @@ export default function OrdersScreen({
                       fallbackStyle={s.itemThumbnailFallback}
                       color={c.primary}
                     />
-                    <View style={s.ongoingItemCopy}>
-                      <Text numberOfLines={1} style={s.ongoingItemName}>
+                    <View style={s.compactItemCopy}>
+                      <Text numberOfLines={1} style={s.compactItemName}>
                         {displayedItem ? `${displayedItem.quantity} × ${displayedItem.nameSnapshot}` : 'Your order'}
                         {order.items.length > 1 ? ` + ${order.items.length - 1} more` : ''}
                       </Text>
-                      <Text style={s.ongoingItemMeta}>
+                      <Text style={s.compactItemMeta}>
                         {itemCount(order)} {itemCount(order) === 1 ? 'item' : 'items'} · {money(order.totalMinor)}
                       </Text>
                     </View>
@@ -262,7 +330,7 @@ export default function OrdersScreen({
                   </Text>
                 )}
 
-                {ongoing && progressStep > 0 && (
+                {!fromHistory && ongoing && progressStep > 0 && (
                   <View style={s.progressWrap}>
                     <View style={s.progressTrack}>
                       {PROGRESS_STEPS.map((label, index) => {
@@ -277,19 +345,19 @@ export default function OrdersScreen({
                   </View>
                 )}
 
-                {!ongoing && <View style={s.cardBottom}>
+                {!fromHistory && !compact && <View style={s.cardBottom}>
                   <Text style={s.meta}>{itemCount(order)} {itemCount(order) === 1 ? 'item' : 'items'}</Text>
                   <Text style={s.price}>{money(order.totalMinor)}</Text>
                 </View>}
 
-                {paymentDue && (
+                {!fromHistory && paymentDue && (
                   <Text style={s.paymentHint}>Payment has not been completed. Complete payment to send this order to the kitchen.</Text>
                 )}
-                {paymentFailed && (
+                {!fromHistory && paymentFailed && (
                   <Text style={s.failedHint}>Payment was not completed for this initiated order.</Text>
                 )}
 
-                {!ongoing && (
+                {!fromHistory && !compact && (
                   <View style={[s.trackAction, paymentDue && s.trackActionPending]}>
                     <Text style={[s.trackText, paymentDue && s.trackTextPending]}>{ctaLabel}</Text>
                     <Ionicons name="arrow-forward" size={17} color={paymentDue ? 'white' : c.primary} />
@@ -362,6 +430,7 @@ export default function OrdersScreen({
       </View>
 
       <View style={s.content}>
+        {imageLookupError?<Text style={s.imageLookupError}>{imageLookupError}</Text>:null}
         <View style={s.segment} accessibilityRole="tablist">
           {ORDER_TABS.map(tab => {
             const selected = activeTab === tab.id;
@@ -413,8 +482,8 @@ export default function OrdersScreen({
           </View>
         ) : visibleOrders.length === 0 ? (
           <View style={s.emptyState}>
-            <View accessibilityRole="image" accessibilityLabel={empty.title} style={s.emptyIllustration}>
-              <MaterialCommunityIcons name={empty.icon} size={42} color="white" />
+            <View accessibilityRole="image" accessibilityLabel="Food delivery scooter illustration" style={s.emptyIllustration}>
+              <DeliveryRiderIllustration primary={c.primary} size={74} />
             </View>
             <Text style={s.emptyTitle}>{empty.title}</Text>
             <Text style={s.stateCopy}>{empty.body}</Text>
@@ -515,6 +584,7 @@ export default function OrdersScreen({
                     </Text>
                   </View>
                 </View>
+                {imageLookupError?<Text style={s.imageLookupError}>{imageLookupError}</Text>:null}
 
                 <ScrollView
                   horizontal
@@ -540,8 +610,8 @@ export default function OrdersScreen({
 
                 {historyOrders.length === 0 ? (
                   <View style={s.emptyState}>
-                    <View style={s.emptyIllustration}>
-                      <MaterialCommunityIcons name="history" size={40} color="white" />
+                    <View accessibilityRole="image" accessibilityLabel="Food delivery scooter illustration" style={s.emptyIllustration}>
+                      <DeliveryRiderIllustration primary={c.primary} size={74} />
                     </View>
                     <Text style={s.emptyTitle}>
                       {orders.length === 0 ? 'No orders initiated yet' : 'No matching orders'}
@@ -717,8 +787,37 @@ const styles = (c: ReturnType<typeof customerPalette>) =>
       borderRadius: customerRadius.md,
       backgroundColor: c.surface,
     },
+    historyOrderWrap: { marginTop: 7 },
+    historyOrderCard: { borderRadius: customerRadius.sm },
     orderMain: { padding: 12, backgroundColor: c.surface },
     orderMainCompact: { padding: 10 },
+    historyOrderMain: { paddingHorizontal: 11, paddingVertical: 10 },
+    historyItemRow: { flexDirection: 'row', alignItems: 'center', gap: 9, marginTop: 9 },
+    historyItemThumbnail: { width: 54, height: 54, borderRadius: customerRadius.sm, backgroundColor: c.surfaceAlt },
+    historyItemThumbnailFallback: {
+      width: 54,
+      height: 54,
+      alignItems: 'center',
+      justifyContent: 'center',
+      borderRadius: customerRadius.sm,
+      backgroundColor: c.surfaceAlt,
+    },
+    historyItemCopy: { flex: 1, minWidth: 0 },
+    historyItemName: { fontSize: 11, lineHeight: 15, fontWeight: '800', color: c.ink },
+    historyItemMeta: { fontSize: 9, fontWeight: '600', color: c.muted, marginTop: 3 },
+    historyCardAction: {
+      minHeight: 30,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingTop: 7,
+      marginTop: 8,
+      borderTopWidth: StyleSheet.hairlineWidth,
+      borderTopColor: c.border,
+    },
+    historyCardActionText: { fontSize: 10, fontWeight: '800', color: c.primary },
+    historyCardActionDanger: { color: c.danger },
+    historyCardActionWarning: { color: c.warning },
     cardTop: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     vendorCopy: { flex: 1, minWidth: 0 },
     vendor: { fontSize: 13, fontWeight: '900', color: c.ink },
@@ -755,19 +854,19 @@ const styles = (c: ReturnType<typeof customerPalette>) =>
     cancelledMeta: { fontSize: 9, color: c.muted },
     cancelledPrice: { fontSize: 12, fontWeight: '900', color: c.ink },
     items: { fontSize: 11, lineHeight: 16, color: c.muted, marginTop: 9 },
-    ongoingItem: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
-    itemThumbnail: { width: 48, height: 48, borderRadius: customerRadius.sm, backgroundColor: c.surfaceAlt },
+    compactItem: { flexDirection: 'row', alignItems: 'center', gap: 10, marginTop: 8 },
+    itemThumbnail: { width: 54, height: 54, borderRadius: customerRadius.sm, backgroundColor: c.surfaceAlt },
     itemThumbnailFallback: {
-      width: 48,
-      height: 48,
+      width: 54,
+      height: 54,
       borderRadius: customerRadius.sm,
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: c.surfaceAlt,
     },
-    ongoingItemCopy: { flex: 1, minWidth: 0 },
-    ongoingItemName: { fontSize: 12, lineHeight: 16, fontWeight: '800', color: c.ink },
-    ongoingItemMeta: { fontSize: 10, fontWeight: '600', color: c.muted, marginTop: 3 },
+    compactItemCopy: { flex: 1, minWidth: 0 },
+    compactItemName: { fontSize: 12, lineHeight: 16, fontWeight: '800', color: c.ink },
+    compactItemMeta: { fontSize: 10, fontWeight: '600', color: c.muted, marginTop: 3 },
     progressWrap: { marginTop: 8 },
     progressTrack: { flexDirection: 'row', gap: 5 },
     progressSegment: { flex: 1 },
@@ -827,6 +926,7 @@ const styles = (c: ReturnType<typeof customerPalette>) =>
     },
     warningText: { flex: 1, fontSize: 10, lineHeight: 15, color: c.danger },
     warningAction: { fontSize: 10, fontWeight: '900', color: c.danger },
+    imageLookupError: { fontSize: 10, lineHeight: 14, color: c.danger, marginTop: 7 },
     state: {
       alignItems: 'center',
       padding: 24,
@@ -857,7 +957,7 @@ const styles = (c: ReturnType<typeof customerPalette>) =>
       alignItems: 'center',
       justifyContent: 'center',
       borderRadius: customerRadius.xl,
-      backgroundColor: c.primary,
+      backgroundColor: c.primarySoft,
     },
     emptyTitle: { fontSize: 19, fontWeight: '900', letterSpacing: -0.4, color: c.ink, marginTop: 16, textAlign: 'center' },
     stateTitle: { fontSize: 15, fontWeight: '800', color: c.ink, marginTop: 12, textAlign: 'center' },

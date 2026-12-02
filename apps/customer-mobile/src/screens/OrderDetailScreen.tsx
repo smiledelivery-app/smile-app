@@ -27,6 +27,7 @@ type Props = {
   token: string | null;
   demoMode: boolean;
   onBack: () => void;
+  onMessageRider:(rider:{id:string;name:string;phone:string|null;online:boolean})=>void;
 };
 
 const timeline = [
@@ -80,7 +81,7 @@ function OrderItemImage({
   );
 }
 
-export default function OrderDetailScreen({ order, colors, token, demoMode, onBack }: Props) {
+export default function OrderDetailScreen({ order, colors, token, demoMode, onBack, onMessageRider }: Props) {
   const c = customerPalette(colors);
   const s = styles(colors);
   const active = step(order.status);
@@ -106,6 +107,7 @@ export default function OrderDetailScreen({ order, colors, token, demoMode, onBa
           vehicleType: order.delivery.riderVehicleType ?? null,
         }
       : null);
+  const chatRiderId=order.delivery?.riderId??tracking?.riderId??null;
 
   const callRider = () => {
     if (rider?.phone) void Linking.openURL(`tel:${rider.phone}`).catch(() => undefined);
@@ -274,6 +276,10 @@ export default function OrderDetailScreen({ order, colors, token, demoMode, onBa
                 </Pressable>
               </View>
             )}
+            {token&&!demoMode&&chatRiderId&&<Pressable accessibilityRole="button" accessibilityLabel={`Message ${rider.name} about this order`} onPress={()=>onMessageRider({id:chatRiderId,name:rider.name,phone:rider.phone,online:Boolean(tracking?.rider)})} style={s.chatButton}>
+              <Ionicons name="chatbubble-ellipses-outline" size={18} color={c.primary}/>
+              <Text style={s.chatButtonText}>Message rider</Text>
+            </Pressable>}
           </View>
         )}
 
@@ -499,6 +505,8 @@ const styles = (colors: AppColors) => {
     contactButtonText: { fontSize: 10, fontWeight: '900', color: 'white' },
     messageButton: { flex: 1, minHeight: 38, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderRadius: customerRadius.sm, backgroundColor: c.primarySoft },
     messageButtonText: { fontSize: 10, fontWeight: '900', color: c.primary },
+    chatButton:{minHeight:44,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:8,marginTop:8,borderRadius:customerRadius.sm,backgroundColor:c.primarySoft},
+    chatButtonText:{fontSize:12,fontWeight:'900',color:c.primary},
     codeCard: { padding: 14, borderRadius: customerRadius.lg, backgroundColor: c.accentSoft },
     codeHeader: { flexDirection: 'row', alignItems: 'center', gap: 10 },
     codeIcon: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center', borderRadius: customerRadius.sm, backgroundColor: c.surface },

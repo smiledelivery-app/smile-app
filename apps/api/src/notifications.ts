@@ -14,6 +14,8 @@ type PushPayload = {
   title: string;
   body: string;
   sound: 'default';
+  channelId: 'default' | 'rider-offers';
+  priority: 'default' | 'high';
   data: { notificationId: string; type: string; orderId?: string };
 };
 
@@ -53,6 +55,8 @@ export function expoPushPayload(notification: {
     title: notification.title,
     body: notification.body,
     sound: 'default',
+    channelId: notification.type === 'RIDER_OFFER' ? 'rider-offers' : 'default',
+    priority: notification.type === 'RIDER_OFFER' ? 'high' : 'default',
     data: {
       notificationId: notification.id,
       type: notification.type,
@@ -101,7 +105,7 @@ export async function dispatchPushNotifications(
       const response = await fetch('https://exp.host/--/api/v2/push/send', {
         method: 'POST',
         headers,
-        body: JSON.stringify(batch.map(({ to, title, body, sound, data }) => ({ to, title, body, sound, data }))),
+        body: JSON.stringify(batch.map(({ to, title, body, sound, channelId, priority, data }) => ({ to, title, body, sound, channelId, priority, data }))),
         signal: controller.signal,
       });
       if (!response.ok) throw new Error(`Expo Push API returned HTTP ${response.status}.`);
