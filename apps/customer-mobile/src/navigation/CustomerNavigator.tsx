@@ -55,7 +55,7 @@ const SecureStore={
 };
 
 type PopularProduct={product:Product;vendor:Vendor};
-type ChatContext={orderId:string;riderId:string;riderName:string;riderPhone:string|null;riderAvatarUrl:string|null;riderOnline:boolean};
+type ChatContext={orderId:string;riderName:string;riderPhone:string|null;riderAvatarUrl:string|null;riderOnline:boolean};
 const demoRecentSearches=['Suya','Green Bowl','Yaba'];
 const selectedAddressStorageKey=(userId:string)=>Platform.OS==='web'?`makanza-customer-selected-address-v1:${userId}`:`makanza-customer-selected-address-v1-${userId}`;
 const isFavoriteProduct=(value:unknown):value is FavoriteProduct=>{
@@ -479,7 +479,7 @@ export default function App(){
     if(order){
       setDetailOrder(order);
       if(item.type==='CHAT_MESSAGE'&&token&&order.delivery?.riderId&&order.delivery.riderName){
-        setChatContext({orderId:order.id,riderId:order.delivery.riderId,riderName:order.delivery.riderName,riderPhone:order.delivery.riderPhone??null,riderAvatarUrl:null,riderOnline:false});
+        setChatContext({orderId:order.id,riderName:order.delivery.riderName,riderPhone:order.delivery.riderPhone??null,riderAvatarUrl:null,riderOnline:false});
         setScreen('chat');
       }else setScreen('order-detail');
     }
@@ -516,7 +516,7 @@ export default function App(){
     <CartScreen visible={cartVisible} onClose={()=>setCartVisible(false)} lines={cart} subtotal={subtotal} quote={cartQuote} quoteLoading={cartQuoteLoading} address={selectedAddress?`${selectedAddress.line1}, ${selectedAddress.city}`:''} locationLabel={selectedAddress?.label??'Choose a delivery location'} hasPinnedLocation={hasDeliveryCoordinates(selectedAddress)} busy={busy} error={error} hasAccount={!!session||mobileEnv.demoMode} dark={isDark} demoMode={mobileEnv.demoMode} pendingPayment={!!pendingPaymentOrder} onPickAddress={()=>{setOpenCartAfterAddress(true);setCartVisible(false);setAddressPicker(true);}} onQuantity={(lineId,delta)=>setCart(lines=>lines.flatMap(line=>line.id===lineId?line.quantity+delta<=0?[]:[{...line,quantity:line.quantity+delta}]:[line]))} onCancelCart={()=>setCart([])} onPlaceOrder={()=>void placeOrder()} onContinuePayment={()=>{setCartVisible(false);setPaymentError('');setPaymentPickerVisible(true);}} onBrowse={()=>setCartVisible(false)} onSignIn={()=>{setCartVisible(false);setScreen('profile');}}/>
     {screen==='orders'&&<OrdersScreen orders={orders} token={token??null} loading={loading} error={error} hasAccount={!!session||mobileEnv.demoMode} dark={isDark} onRetry={()=>token&&void loadOrders(token)} onSignIn={()=>setScreen('profile')} onOpen={order=>{setDetailOrder(order);setScreen('order-detail');}} onCancel={(id,reason,details)=>void cancelCustomerOrder(id,reason,details)} onPayOrder={order=>{setPendingPaymentOrder({id:order.id,totalMinor:order.totalMinor,subtotalMinor:order.subtotalMinor,deliveryFeeMinor:order.deliveryFeeMinor,serviceFeeMinor:order.serviceFeeMinor,deliveryDistanceMeters:order.deliveryDistanceMeters});setPaymentError('');setPaymentPickerVisible(true);}}/>}
     {screen==='notifications'&&<NotificationsScreen items={notificationInbox.items} unreadCount={notificationInbox.unreadCount} loading={notificationsLoading} error={notificationsError} hasAccount={!!session} colors={colors} onRetry={()=>token&&void loadNotifications(token)} onSignIn={()=>setScreen('profile')} onOpen={item=>void openNotification(item)} onRemove={item=>void deleteNotification(item)} onReadAll={()=>void markAllNotificationsRead()} onBack={goBack}/>}
-    {screen==='order-detail'&&detailOrder&&<OrderDetailScreen order={orders.find(x=>x.id===detailOrder.id)??detailOrder} colors={colors} token={token??null} demoMode={mobileEnv.demoMode} onBack={goBack} onMessageRider={rider=>{setChatContext({orderId:detailOrder.id,riderId:rider.id,riderName:rider.name,riderPhone:rider.phone,riderAvatarUrl:null,riderOnline:rider.online});setScreen('chat');}}/>}
+    {screen==='order-detail'&&detailOrder&&<OrderDetailScreen order={orders.find(x=>x.id===detailOrder.id)??detailOrder} colors={colors} token={token??null} demoMode={mobileEnv.demoMode} onBack={goBack} onMessageRider={rider=>{setChatContext({orderId:detailOrder.id,riderName:rider.name,riderPhone:rider.phone,riderAvatarUrl:null,riderOnline:rider.online});setScreen('chat');}}/>}
     {screen==='chat'&&detailOrder&&chatContext&&token&&<ChatScreen token={token} orderId={chatContext.orderId} riderName={chatContext.riderName} riderAvatarUrl={chatContext.riderAvatarUrl} riderPhone={chatContext.riderPhone} riderOnline={chatContext.riderOnline} orderContext={`Order #${formatOrderNumber((orders.find(x=>x.id===detailOrder.id)??detailOrder).displayNumber,detailOrder.id)} · ${formatCustomerOrderStatus(orders.find(x=>x.id===detailOrder.id)??detailOrder)}`} chatClosed={!['RIDER_ASSIGNED','PICKED_UP'].includes((orders.find(x=>x.id===detailOrder.id)??detailOrder).status)} colors={colors} onBack={goBack}/>}
     {screen==='wallet-activity'&&token&&<WalletActivityScreen token={token} colors={colors} onBack={goBack}/>}
     {screen==='password'&&token&&<PasswordSettingsScreen token={token} colors={colors} onBack={goBack}/>}

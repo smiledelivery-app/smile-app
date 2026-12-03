@@ -1,13 +1,13 @@
 import { AppText as Text } from '@makanza/mobile-ui';
-import { WebView, type DomWebViewRef } from '@expo/dom-webview';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { isRunningInExpoGo } from 'expo';
 import { ActivityIndicator, Linking, Pressable, StyleSheet, View } from 'react-native';
 import MapView, { Marker, Polyline, PROVIDER_GOOGLE, type LatLng, type Region } from 'react-native-maps';
-import type { DeliveryRoute, RiderDelivery } from '@makanza/mobile-core';
+import { WebView, type WebViewMessageEvent } from 'react-native-webview';
+import { ApiError, type DeliveryRoute, type RiderDelivery } from '@makanza/mobile-core';
 import { api } from '../services/api';
 import type { AppColors } from '../theme/colors';
 import { hasNativeGoogleMapsSdk } from '../utils/google-maps';
-import { getLeafletMapUri } from '../utils/leaflet-html';
 
 type Coordinate = { latitude: number; longitude: number };
 const coord = (latitude: number | string | null | undefined, longitude: number | string | null | undefined): Coordinate | null => {
@@ -86,16 +86,16 @@ const leafletDeliveryHtml = `<!doctype html>
 </html>`;
 
 function GoogleDeliveryMapView({ region, mapPoints, coordinates, route, deliveryStatus, vendorName, showUserLocation, onFallback }: { region: Region; mapPoints: Coordinate[]; coordinates: LatLng[]; route: DeliveryRoute | null; deliveryStatus: string; vendorName: string; showUserLocation: boolean; onFallback: () => void }) {
-  const [mapReady, setMapReady] = useState(false);
+  const [mapLoaded, setMapLoaded] = useState(false);
 
   useEffect(() => {
-    if (mapReady) return;
+    if (mapLoaded) return;
     const timer = setTimeout(onFallback, 8000);
     return () => clearTimeout(timer);
-  }, [mapReady, onFallback]);
+  }, [mapLoaded, onFallback]);
 
   return (
-    <MapView provider={PROVIDER_GOOGLE} style={styles.map} initialRegion={region} region={region} onMapReady={() => setMapReady(true)} showsUserLocation={showUserLocation} showsMyLocationButton={showUserLocation}>
+    <MapView provider={PROVIDER_GOOGLE} style={styles.map} initialRegion={region} region={region} onMapLoaded={() => setMapLoaded(true)} showsUserLocation={showUserLocation} showsMyLocationButton={showUserLocation}>
       {mapPoints.map((point, index) => (
         <Marker
           key={`${index}-${point.latitude}-${point.longitude}`}
@@ -110,10 +110,10 @@ function GoogleDeliveryMapView({ region, mapPoints, coordinates, route, delivery
 }
 
 function LeafletDeliveryMapView({ mapPoints, coordinates, route, deliveryStatus, vendorName, colors: c }: { mapPoints: Coordinate[]; coordinates: LatLng[]; route: DeliveryRoute | null; deliveryStatus: string; vendorName: string; colors: AppColors }) {
-  const webMap = useRef<DomWebViewRef>(null);
+  const webMap = useRef<WebView>(null);
   const [mapReady, setMapReady] = useState(false);
   const [mapError, setMapError] = useState(false);
-  const source = useMemo(() => ({ uri: getLeafletMapUri('rider-delivery-map.html', leafletDeliveryHtml) }), []);
+  const source = useMemo(() => ({ html: leafletDeliveryHtml, baseUrl: 'https://smile.local/' }), []);
 
   const payload = useMemo(() => ({
     points: mapPoints.map((point, index) => ({
@@ -132,7 +132,7 @@ function LeafletDeliveryMapView({ mapPoints, coordinates, route, deliveryStatus,
     webMap.current?.injectJavaScript(`window.updateDeliveryRoute(${JSON.stringify(payload)});true;`);
   }, [mapReady, payload]);
 
-  const handleMessage = (event: { nativeEvent: { data: string } }) => {
+  const handleMessage = (event: WebViewMessageEvent) => {
     let message: { type?: string };
     try {
       message = JSON.parse(event.nativeEvent.data) as typeof message;
@@ -172,6 +172,7 @@ function LeafletDeliveryMapView({ mapPoints, coordinates, route, deliveryStatus,
 }
 
 function ActiveDeliveryRouteMap({ routeUrl, status, vendorName, fallbackDestination, showUserLocation, token, colors: c }: { routeUrl: string; status: string; vendorName: string; fallbackDestination: Coordinate | null; showUserLocation: boolean; token: string; colors: AppColors }) {
+  const expoGo = isRunningInExpoGo();
   const [route, setRoute] = useState<DeliveryRoute | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -180,6 +181,10 @@ function ActiveDeliveryRouteMap({ routeUrl, status, vendorName, fallbackDestinat
   useEffect(() => {
     let active = true;
     setLoading(true); setError(''); setRoute(null);
+    if (expoGo) {
+      setLoading(false);
+      return () => { active = false; };
+    }
     const refresh = async () => {
       try {
         const result = await api.get<DeliveryRoute>(routeUrl, token);
@@ -187,7 +192,11 @@ function ActiveDeliveryRouteMap({ routeUrl, status, vendorName, fallbackDestinat
       } catch (reason) {
         if (active) {
           setRoute(null);
-          setError(reason instanceof Error ? reason.message : 'Route details are unavailable.');
+          setError(
+            reason instanceof ApiError && reason.code === 'MAPS_NOT_CONFIGURED'
+              ? 'Use Navigate to open directions in Google Maps.'
+              : reason instanceof Error ? reason.message : 'Route details are unavailable.'
+          );
         }
       } finally {
         if (active) setLoading(false);
@@ -196,7 +205,7 @@ function ActiveDeliveryRouteMap({ routeUrl, status, vendorName, fallbackDestinat
     void refresh();
     const timer = setInterval(() => void refresh(), 60000);
     return () => { active = false; clearInterval(timer); };
-  }, [routeUrl, status, token]);
+  }, [routeUrl, status, token, expoGo]);
 
   const coordinates = useMemo(() => route?.encodedPolyline ? decodePolyline(route.encodedPolyline) : [], [route?.encodedPolyline]);
   const region = useMemo((): Region | undefined => {
@@ -218,9 +227,9 @@ function ActiveDeliveryRouteMap({ routeUrl, status, vendorName, fallbackDestinat
       ) : (
         <GoogleDeliveryMapView region={region} mapPoints={mapPoints} coordinates={coordinates} route={route} deliveryStatus={status} vendorName={vendorName} showUserLocation={showUserLocation} onFallback={triggerFallback} />
       )
-    ) : <View style={styles.mapFallback}><Text style={[styles.fallbackTitle, { color: c.ink }]}>Route map</Text><Text style={[styles.fallbackCopy, { color: c.muted }]}>{loading ? 'Calculating live rider route…' : error || 'A route becomes available when the rider shares a recent location.'}</Text></View>}
+    ) : <View style={styles.mapFallback}><Text style={[styles.fallbackTitle, { color: c.ink }]}>Route map</Text><Text style={[styles.fallbackCopy, { color: c.muted }]}>{expoGo ? 'Open directions in Google Maps from a standalone app.' : loading ? 'Calculating live rider route…' : error || 'A route becomes available when the rider shares a recent location.'}</Text></View>}
     <View style={styles.routeMeta}>
-      <View style={styles.routeCopy}><Text style={[styles.leg, { color: c.green }]}>{routeLeg === 'DROPOFF' ? 'TO CUSTOMER' : 'TO PICKUP'}</Text><Text style={[styles.distance, { color: c.ink }]}>{route ? `${(route.distanceMeters / 1000).toFixed(1)} km · ${route.durationSeconds === null ? 'ETA unavailable' : `${Math.max(1, Math.round(route.durationSeconds / 60))} min`}` : loading ? 'Calculating Google route…' : error || 'Route details unavailable.'}</Text></View>
+      <View style={styles.routeCopy}><Text style={[styles.leg, { color: c.green }]}>{routeLeg === 'DROPOFF' ? 'TO CUSTOMER' : 'TO PICKUP'}</Text><Text style={[styles.distance, { color: c.ink }]}>{route ? `${(route.distanceMeters / 1000).toFixed(1)} km · ${route.durationSeconds === null ? 'ETA unavailable' : `${Math.max(1, Math.round(route.durationSeconds / 60))} min`}` : loading ? 'Calculating Google route…' : expoGo ? 'Open directions in Google Maps.' : error || 'Route details unavailable.'}</Text></View>
       {destination && <Pressable accessibilityRole="button" onPress={() => void Linking.openURL(`https://www.google.com/maps/dir/?api=1&destination=${destination.latitude},${destination.longitude}&travelmode=driving`)} style={[styles.navigate, { backgroundColor: c.green }]}><Text style={styles.navigateText}>Navigate</Text></Pressable>}
     </View>
     {loading && <ActivityIndicator style={styles.loader} color={c.green}/>}

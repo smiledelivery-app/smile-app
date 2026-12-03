@@ -19,12 +19,13 @@ import { PaystackAccountResolutionError, PaystackError, assignTitanDva, createPa
 import { buildCustomerWalletActivity, isCancelledOrRefundOrderStatus, parsePaystackWebhookDva, parsePaystackWebhookRefund, shouldAllowOrderPayment } from './payment-rules.js';
 import { checkPhoneVerification, PhoneVerificationError, PHONE_VERIFICATION_EXPIRY_MINUTES, sendPhoneVerification, type PhoneVerificationChannel, type PhoneVerificationProviderResponse } from './phone-verification.js';
 import { hasAdminPermission, isAdminRole, type AdminPermission } from './admin-permissions.js';
+import { canApplyForRole, canSelectRole, hasRoleAccess, isAppRole } from './role-access.js';
 import { accountDeletionPrecheckError } from './account-deletion.js';
 import { createNotifications, dispatchPushNotifications, logNotificationError, notificationCopy, type NotificationInput } from './notifications.js';
 import { vendorOperatingHoursInput } from './vendor-hours.js';
 import { riderApplicationInput } from './rider-application.js';
 import { riderPiiEncryptionKey } from './rider-pii.js';
-import { chatMessageInput, chatSenderFor } from './chat-rules.js';
+import { chatMessageInput, chatSenderFor, riderChatCustomer } from './chat-rules.js';
 
 const configuredPiiKey=process.env.RIDER_PII_ENCRYPTION_KEY?.trim();
 const accessSecret=process.env.JWT_ACCESS_SECRET?.trim();
@@ -35,6 +36,7 @@ const port = Number(process.env.API_PORT ?? 4100);
 const phoneVerificationBypass = process.env.PHONE_VERIFICATION_BYPASS === 'true' && process.env.NODE_ENV !== 'production';
 const phoneVerificationDebugResponse = process.env.PHONE_VERIFICATION_DEBUG_RESPONSE === 'true';
 const vendorNotificationStatuses: OrderStatus[] = [OrderStatus.CONFIRMED,OrderStatus.CANCELLED,OrderStatus.RIDER_ASSIGNED,OrderStatus.PICKED_UP];
+type WalletRole=Extract<Role,'CUSTOMER'|'VENDOR'|'RIDER'>;
 async function notifyOrderStatus(orderId:string,status:OrderStatus,extraRecipientUserId?:string) {
   const order=await prisma.order.findUnique({
     where:{id:orderId},
@@ -42,13 +44,15 @@ async function notifyOrderStatus(orderId:string,status:OrderStatus,extraRecipien
   });
   if(!order||order.isDemo)return;
   const message=notificationCopy(status,order.id,order.vendor.name,order.displayNumber);
-  const recipients=new Set<string>([order.customerId]);
-  if(vendorNotificationStatuses.includes(status))recipients.add(order.vendor.ownerId);
-  if(status===OrderStatus.RIDER_ASSIGNED&&order.delivery?.assignedRider)recipients.add(order.delivery.assignedRider.userId);
-  if(extraRecipientUserId)recipients.add(extraRecipientUserId);
-  const inputs:NotificationInput[]=[...recipients].map(userId=>{
-    const isVendor=userId===order.vendor.ownerId;
-    const isRider=userId===order.delivery?.assignedRider?.userId||userId===extraRecipientUserId&&status===OrderStatus.CANCELLED;
+  const recipients=new Map<string,{userId:string;role:WalletRole}>();
+  const addRecipient=(userId:string,role:WalletRole)=>recipients.set(`${userId}:${role}`,{userId,role});
+  addRecipient(order.customerId,Role.CUSTOMER);
+  if(vendorNotificationStatuses.includes(status))addRecipient(order.vendor.ownerId,Role.VENDOR);
+  if(status===OrderStatus.RIDER_ASSIGNED&&order.delivery?.assignedRider)addRecipient(order.delivery.assignedRider.userId,Role.RIDER);
+  if(extraRecipientUserId)addRecipient(extraRecipientUserId,Role.RIDER);
+  const inputs:NotificationInput[]=[...recipients.values()].map(({userId,role})=>{
+    const isVendor=role===Role.VENDOR;
+    const isRider=role===Role.RIDER;
     const copy=status===OrderStatus.CONFIRMED&&isVendor
       ?{title:'New customer order',body:`${order.vendor.name} received order #${String(order.displayNumber).padStart(9,'0')}.`}
       :status===OrderStatus.CANCELLED&&isVendor
@@ -59,8 +63,8 @@ async function notifyOrderStatus(orderId:string,status:OrderStatus,extraRecipien
           ?{title:'Rider assigned',body:`A rider accepted order #${String(order.displayNumber).padStart(9,'0')}. Open Orders to view your 6-digit delivery code.`}
           :message;
     return {
-      userId,title:copy.title,body:copy.body,type:`ORDER_${status}`,orderId:order.id,
-      eventKey:`order:${order.id}:${status}:${userId}`,
+      userId,role,title:copy.title,body:copy.body,type:`ORDER_${status}`,orderId:order.id,
+      eventKey:`order:${order.id}:${status}:${userId}:${role}`,
     };
   });
   await createNotifications(prisma,inputs);
@@ -101,7 +105,7 @@ app.options('*', cors(corsOptions));
 app.use(cors(corsOptions));
 app.use(express.json({ limit: '1mb',verify:(req,_res,buffer)=>{(req as Request&{rawBody?:Buffer}).rawBody=buffer;} }));
 
-type AuthRequest = Request & { auth?: { userId: string; roles: Role[]; demoAccess: boolean } };
+type AuthRequest = Request & { auth?: { userId: string; roles: Role[]; activeRole: Role; demoAccess: boolean } };
 type RawRequest = Request & { rawBody?:Buffer };
 const emailSchema = z.string().trim().email().max(254).transform(v => v.toLowerCase());
 const passSchema = z.string().min(10).max(128);
@@ -249,7 +253,7 @@ async function dispatchDeliveryOffers(deliveryId:string) {
     const shortId=String(delivery.order.displayNumber).padStart(9,'0');
     const sentRiderIds=new Set(dispatchResult.riderIds);
     const messages:NotificationInput[]=offerRecipients.filter(({rider})=>sentRiderIds.has(rider.id)).map(({rider})=>({
-      userId:rider.userId,title:'New delivery available',
+      userId:rider.userId,role:Role.RIDER,title:'New delivery available',
       body:`Pickup at ${vendor.name} · Order #${shortId}. Open the app to review this offer.`,
       type:'RIDER_OFFER',orderId:delivery.order.id,eventKey:`rider-offer:${deliveryId}:${rider.userId}:${expiresAt.getTime()}`,
     }));
@@ -291,8 +295,8 @@ async function verifyPassword(password:string,stored:string) {
 
 function nameParts(name:string) { const [firstName='Makanza',...rest]=name.trim().split(/\s+/); return {firstName,lastName:rest.join(' ')||'User'}; }
 const dvaProvisioning=new Set<string>();
-async function ensureWallet(userId:string) {
-  return prisma.wallet.upsert({where:{userId},update:{},create:{userId,dvaStatus:'PENDING'}});
+async function ensureWallet(userId:string,role:WalletRole=Role.CUSTOMER) {
+  return prisma.wallet.upsert({where:{userId_role:{userId,role}},update:{},create:{userId,role,dvaStatus:'PENDING'}});
 }
 async function provisionDva(userId:string) {
   if(dvaProvisioning.has(userId))return;
@@ -301,15 +305,15 @@ async function provisionDva(userId:string) {
     const user=await prisma.user.findUnique({where:{id:userId},select:{id:true,name:true,email:true,phone:true,isDemo:true}});
     if(!user)return;
     if(user.isDemo)return;
-    const wallet=await ensureWallet(user.id); if(wallet.dvaStatus==='ACTIVE'||wallet.dvaAccountNumber)return;
+    const wallet=await ensureWallet(user.id,Role.CUSTOMER); if(wallet.dvaStatus==='ACTIVE'||wallet.dvaAccountNumber)return;
     if(!paystackSecret()||!user.email||!user.phone){const missing=!paystackSecret()?'PAYSTACK_SECRET_KEY':!user.email?'email_address':'phone_number';await prisma.wallet.update({where:{id:wallet.id},data:{dvaStatus:'FAILED'}});console.warn(JSON.stringify({event:'dva_provision_skipped',userId,reason:`missing_${missing}`}));return;}
     const names=nameParts(user.name);
     const customerCode=wallet.paystackCustomerCode??await createPaystackCustomer({...names,email:user.email,phone:user.phone},paystackSecret());
     if(!wallet.paystackCustomerCode)await prisma.wallet.update({where:{id:wallet.id},data:{paystackCustomerCode:customerCode}});
     const dva=await assignTitanDva({customerCode},paystackSecret());
-    await prisma.wallet.update({where:{userId:user.id},data:{paystackCustomerCode:customerCode,dvaId:dva.id,dvaAccountNumber:dva.accountNumber,dvaAccountName:dva.accountName,dvaBankName:dva.bankName,dvaBankSlug:dva.bankSlug,dvaStatus:'ACTIVE'}});
+    await prisma.wallet.update({where:{id:wallet.id},data:{paystackCustomerCode:customerCode,dvaId:dva.id,dvaAccountNumber:dva.accountNumber,dvaAccountName:dva.accountName,dvaBankName:dva.bankName,dvaBankSlug:dva.bankSlug,dvaStatus:'ACTIVE'}});
   } catch(error) {
-    await prisma.wallet.update({where:{userId},data:{dvaStatus:'FAILED'}}).catch(()=>undefined);
+    await ensureWallet(userId,Role.CUSTOMER).then(wallet=>prisma.wallet.update({where:{id:wallet.id},data:{dvaStatus:'FAILED'}})).catch(()=>undefined);
     console.error(JSON.stringify({event:'dva_provision_failed',userId,errorType:error instanceof Error?error.name:'unknown',message:(error instanceof Error?error.message:'Unknown Paystack error').slice(0,180)}));
   } finally {
     dvaProvisioning.delete(userId);
@@ -317,12 +321,12 @@ async function provisionDva(userId:string) {
 }
 async function creditWalletInTx(
   tx: Prisma.TransactionClient,
-  input: { userId: string; amountMinor: number; reference: string; type: string; orderId?: string; metadata?: Prisma.InputJsonValue },
+  input: { userId: string; role:WalletRole; amountMinor: number; reference: string; type: string; orderId?: string; metadata?: Prisma.InputJsonValue },
 ) {
   if (!Number.isSafeInteger(input.amountMinor) || input.amountMinor < 1) throw new Error('INVALID_WALLET_AMOUNT');
   const existing = await tx.walletTransaction.findUnique({ where: { reference: input.reference }, select: { id: true } });
   if (existing) return { credited: false };
-  const wallet = await tx.wallet.upsert({ where: { userId: input.userId }, update: {}, create: { userId: input.userId, dvaStatus: 'PENDING' } });
+  const wallet = await tx.wallet.upsert({where:{userId_role:{userId:input.userId,role:input.role}},update:{},create:{userId:input.userId,role:input.role,dvaStatus:'PENDING'}});
   const updated = await tx.wallet.update({ where: { id: wallet.id }, data: { balanceMinor: { increment: input.amountMinor } } });
   await tx.walletTransaction.create({
     data: {
@@ -339,7 +343,7 @@ async function creditWalletInTx(
   });
   return { credited: true, balanceMinor: updated.balanceMinor };
 }
-async function creditWallet(input:{userId:string;amountMinor:number;reference:string;type:string;orderId?:string;metadata?:Prisma.InputJsonValue}) {
+async function creditWallet(input:{userId:string;role:WalletRole;amountMinor:number;reference:string;type:string;orderId?:string;metadata?:Prisma.InputJsonValue}) {
   if(!Number.isSafeInteger(input.amountMinor)||input.amountMinor<1) throw new Error('INVALID_WALLET_AMOUNT');
   return prisma.$transaction(tx=>creditWalletInTx(tx,input),{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
 }
@@ -378,7 +382,7 @@ async function settleVendorTransfer(reference:string,event:'transfer.success'|'t
 async function debitWalletForOrder(userId:string,orderId:string,amountMinor:number) {
   return prisma.$transaction(async tx=>{
     const existing=await tx.walletTransaction.findFirst({where:{userId,orderId,type:'ORDER_PAYMENT'},select:{id:true}});if(existing)return {paid:false,replayed:true};
-    const wallet=await tx.wallet.upsert({where:{userId},update:{},create:{userId,dvaStatus:'PENDING'}});
+    const wallet=await tx.wallet.upsert({where:{userId_role:{userId,role:Role.CUSTOMER}},update:{},create:{userId,role:Role.CUSTOMER,dvaStatus:'PENDING'}});
     const debited=await tx.wallet.updateMany({where:{id:wallet.id,balanceMinor:{gte:amountMinor},status:'ACTIVE'},data:{balanceMinor:{decrement:amountMinor}}});
     if(debited.count!==1) return {paid:false,replayed:false};
     const updated=await tx.wallet.findUniqueOrThrow({where:{id:wallet.id},select:{balanceMinor:true}});
@@ -406,7 +410,7 @@ function emitWalletCreditNotification(
         ? { title: 'Refund credited to wallet', body: `${formatted} was returned to your Smile wallet.` }
         : { title: 'Wallet topped up', body: `${formatted} was added to your Smile wallet.` };
   void createNotifications(prisma, [
-    { userId, title: copy.title, body: copy.body, type: 'WALLET_CREDITED', orderId, eventKey: `wallet-credit:${reference}` },
+    {userId,role:Role.CUSTOMER,title:copy.title,body:copy.body,type:'WALLET_CREDITED',orderId,eventKey:`wallet-credit:${reference}`},
   ]).catch((error) => logNotificationError('wallet_credit_notification_failed', error));
 }
 
@@ -442,6 +446,7 @@ async function refundPaidOrderInTx(
     const reference = `order_refund_${paid.id}`;
     await creditWalletInTx(tx, {
       userId: input.customerId,
+      role:Role.CUSTOMER,
       amountMinor: paid.amountMinor,
       reference,
       type: 'REFUND',
@@ -575,9 +580,14 @@ async function requireUser(req:AuthRequest,res:express.Response,next:express.Nex
   try {
     const session = await prisma.session.findUnique({where:{tokenHash:tokenHash(token)},include:{user:true}});
     if(!session || session.revokedAt || session.expiresAt <= new Date()) return res.status(401).json({error:{code:'SESSION_EXPIRED',message:'Your session has expired. Sign in again.'}});
+    const requestedRole=req.header('x-active-role')?.trim();
+    const activeRole=requestedRole?Object.values(Role).find(role=>role===requestedRole):session.user.roles.includes(Role.CUSTOMER)?Role.CUSTOMER:session.user.roles.find(isAdminRole)??session.user.roles[0];
+    if(requestedRole&&!activeRole)return res.status(400).json({error:{code:'INVALID_ROLE_CONTEXT',message:'Choose a valid active role.'}});
+    if(!activeRole||!canSelectRole(session.user.roles,activeRole))return res.status(403).json({error:{code:'ROLE_ACCESS_DENIED',message:'This account does not have access to the selected role.'}});
     req.auth = {
       userId:session.userId,
       roles:session.user.roles,
+      activeRole,
       demoAccess:canAccessDemoFeatures(session.user.email,session.user.isDemo,process.env.NODE_ENV),
     };
     return next();
@@ -589,9 +599,21 @@ function optionalUser(req:AuthRequest,res:express.Response,next:express.NextFunc
 }
 function requireRole(role:Role) {
   return (req:AuthRequest,res:express.Response,next:express.NextFunction) => {
-    if(!req.auth?.roles.includes(role)) return res.status(403).json({error:{code:'FORBIDDEN',message:'You do not have access to this action.'}});
+    if(!req.auth||!hasRoleAccess(req.auth.roles,req.auth.activeRole,role)) return res.status(403).json({error:{code:'FORBIDDEN',message:'Switch to the correct role to access this feature.'}});
     next();
   };
+}
+function requireRoleContext(role:Role,allowApplication=false) {
+  return (req:AuthRequest,res:express.Response,next:express.NextFunction) => {
+    if(!req.auth||req.auth.activeRole!==role||!req.auth.roles.includes(role)&&!(allowApplication&&canApplyForRole(req.auth.roles,role)))return res.status(403).json({error:{code:'FORBIDDEN',message:'Switch to the correct role to access this feature.'}});
+    next();
+  };
+}
+function requireActiveAppRole(req:AuthRequest,res:express.Response,next:express.NextFunction) {
+  if(!req.auth)return res.status(403).json({error:{code:'ROLE_ACCESS_DENIED',message:'An active customer, vendor, or rider role is required.'}});
+  const activeRole=req.auth.activeRole;
+  if(!isAppRole(activeRole)||!req.auth.roles.includes(activeRole))return res.status(403).json({error:{code:'ROLE_ACCESS_DENIED',message:'An active customer, vendor, or rider role is required.'}});
+  next();
 }
 function requireAdminPermission(permission:AdminPermission) {
   return (req:AuthRequest,res:express.Response,next:express.NextFunction) => {
@@ -626,25 +648,25 @@ app.get('/api/v1/ready',async (_req,res) => {
 });
 
 const addressInput = z.object({label:z.string().trim().min(1).max(40),line1:z.string().trim().min(3).max(200),city:z.string().trim().min(2).max(80)}).and(coordinatePair);
-app.get('/api/v1/addresses/suggestions',requireUser,async(req,res)=>{
+app.get('/api/v1/addresses/suggestions',requireUser,requireRole(Role.CUSTOMER),async(req,res)=>{
   const query=z.string().trim().min(3).max(120).safeParse(req.query.q);
   if(!query.success)return res.status(400).json({error:{code:'INVALID_LOCATION_QUERY',message:'Enter at least 3 characters to search for a Nigerian location.'}});
   if(!placesConfigured())return res.status(503).json({error:{code:'PLACES_NOT_CONFIGURED',message:'Location search is not configured on this server.'}});
   try{return res.json({data:await suggestPlaces(query.data)});}
   catch(error){if(error instanceof GoogleMapsError)return res.status(error.status===undefined?502:503).json({error:{code:'PLACE_SEARCH_UNAVAILABLE',message:error.message}});return res.status(502).json({error:{code:'PLACE_SEARCH_UNAVAILABLE',message:'Could not search Nigerian locations.'}});}
 });
-app.post('/api/v1/addresses/resolve',requireUser,async(req,res)=>{
+app.post('/api/v1/addresses/resolve',requireUser,requireRole(Role.CUSTOMER),async(req,res)=>{
   const input=z.object({placeId:z.string().trim().min(1).max(512)}).safeParse(req.body);
   if(!input.success)return res.status(400).json({error:{code:'INVALID_PLACE',message:'Choose a location from the Nigerian search results.'}});
   if(!placesConfigured())return res.status(503).json({error:{code:'PLACES_NOT_CONFIGURED',message:'Location search is not configured on this server.'}});
   try{return res.json({data:await resolveAddressPlace(input.data.placeId)});}
   catch(error){if(error instanceof GoogleMapsError)return res.status(error.status===undefined?502:503).json({error:{code:'PLACE_UNAVAILABLE',message:error.message}});return res.status(502).json({error:{code:'PLACE_UNAVAILABLE',message:'Could not load that Nigerian location.'}});}
 });
-app.get('/api/v1/addresses',requireUser,async (req:AuthRequest,res,next) => {
+app.get('/api/v1/addresses',requireUser,requireRole(Role.CUSTOMER),async (req:AuthRequest,res,next) => {
   try { const data = await prisma.address.findMany({where:{userId:req.auth!.userId},orderBy:{createdAt:'desc'}}); return res.json({data}); }
   catch(error) { return next(error); }
 });
-app.post('/api/v1/addresses',requireUser,async (req:AuthRequest,res,next) => {
+app.post('/api/v1/addresses',requireUser,requireRole(Role.CUSTOMER),async (req:AuthRequest,res,next) => {
   const input = addressInput.safeParse(req.body);
   if(!input.success) return res.status(400).json({error:{code:'INVALID_ADDRESS',message:'Enter a label, street address, and city.'}});
   try {
@@ -655,7 +677,7 @@ app.post('/api/v1/addresses',requireUser,async (req:AuthRequest,res,next) => {
   }
   catch(error) { return next(error); }
 });
-app.patch('/api/v1/addresses/:addressId',requireUser,async(req:AuthRequest,res,next)=>{
+app.patch('/api/v1/addresses/:addressId',requireUser,requireRole(Role.CUSTOMER),async(req:AuthRequest,res,next)=>{
   const input=addressInput.safeParse(req.body);if(!input.success)return res.status(400).json({error:{code:'INVALID_ADDRESS',message:'Enter a label, street address, and city.'}});
   try{
     let point=input.data.latitude!==undefined?{latitude:input.data.latitude,longitude:input.data.longitude!}:null;let geocodedAt:Date|null=null;
@@ -666,7 +688,7 @@ app.patch('/api/v1/addresses/:addressId',requireUser,async(req:AuthRequest,res,n
     return res.json({data:await prisma.address.findUnique({where:{id:addressId}})});
   }catch(error){return next(error);}
 });
-app.delete('/api/v1/addresses/:addressId',requireUser,async(req:AuthRequest,res,next)=>{
+app.delete('/api/v1/addresses/:addressId',requireUser,requireRole(Role.CUSTOMER),async(req:AuthRequest,res,next)=>{
   try{
     const address=await prisma.address.findFirst({where:{id:routeParam(req,'addressId'),userId:req.auth!.userId},select:{id:true}});if(!address)return res.status(404).json({error:{code:'ADDRESS_NOT_FOUND',message:'Saved place not found.'}});
     if(await prisma.order.count({where:{addressId:address.id}}))return res.status(409).json({error:{code:'ADDRESS_IN_USE',message:'This place is attached to an order and cannot be removed.'}});
@@ -682,13 +704,13 @@ app.post('/api/v1/auth/register', async (req,res,next) => {
   try {
     await prisma.pendingPhoneSignup.deleteMany({where:{expiresAt:{lt:new Date()}}});
     const existingUser=await prisma.user.findFirst({where:{OR:[{email:input.data.email},{phone}]},select:{id:true}});
-    if(existingUser)return res.status(409).json({error:{code:'ACCOUNT_EXISTS',message:'An account already uses that email or phone number.'}});
+    if(existingUser)return res.status(409).json({error:{code:'ACCOUNT_EXISTS',message:'This email or phone number is already linked to a Smile account. Sign in with it to apply for another role.'}});
     if(phoneVerificationBypass){
       const passwordHash=await makePasswordHash(input.data.password);
       const result=await prisma.$transaction(async(tx)=>{
         const existing=await tx.user.findFirst({where:{OR:[{email:input.data.email},{phone}]},select:{id:true}});
         if(existing)throw new Error('ACCOUNT_EXISTS');
-        const user=await tx.user.create({data:{name:input.data.name,email:input.data.email,phone,passwordHash,roles:[Role.CUSTOMER],isDemo:true,wallet:{create:{dvaStatus:'PENDING'}}}});
+        const user=await tx.user.create({data:{name:input.data.name,email:input.data.email,phone,passwordHash,roles:[Role.CUSTOMER],isDemo:true}});
         const token=randomBytes(32).toString('base64url');const expiresAt=new Date(Date.now()+30*24*60*60_000);
         await tx.session.create({data:{userId:user.id,tokenHash:tokenHash(token),expiresAt}});
         await tx.pendingPhoneSignup.deleteMany({where:{OR:[{email:input.data.email},{phone}]}});
@@ -715,13 +737,13 @@ app.post('/api/v1/auth/register', async (req,res,next) => {
       ...(phoneVerificationDebugResponse && providerResponse ? {providerResponse} : {}),
     }});
   } catch(error) {
-    if(error instanceof Error&&error.message==='ACCOUNT_EXISTS')return res.status(409).json({error:{code:'ACCOUNT_EXISTS',message:'An account already uses that email or phone number.'}});
+    if(error instanceof Error&&error.message==='ACCOUNT_EXISTS')return res.status(409).json({error:{code:'ACCOUNT_EXISTS',message:'This email or phone number is already linked to a Smile account. Sign in with it to apply for another role.'}});
     if(error instanceof PhoneVerificationError)return res.status(error.status).json({error:{
       code:error.status===503?'PHONE_VERIFICATION_UNAVAILABLE':'PHONE_VERIFICATION_SEND_FAILED',
       message:error.message,
       ...(phoneVerificationDebugResponse && error.providerResponse ? {providerResponse:error.providerResponse} : {}),
     }});
-    if(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return res.status(409).json({error:{code:'ACCOUNT_EXISTS',message:'An account already uses that email or phone number.'}});
+    if(error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') return res.status(409).json({error:{code:'ACCOUNT_EXISTS',message:'This email or phone number is already linked to a Smile account. Sign in with it to apply for another role.'}});
     return next(error);
   }
 });
@@ -763,7 +785,7 @@ app.post('/api/v1/auth/register/verify',async(req,res,next)=>{
     const result=await prisma.$transaction(async(tx)=>{
       const existing=await tx.user.findFirst({where:{OR:[{email:pending.email},{phone:pending.phone}]},select:{id:true}});
       if(existing)throw new Error('ACCOUNT_EXISTS');
-      const user=await tx.user.create({data:{name:pending.name,email:pending.email,phone:pending.phone,phoneVerifiedAt:new Date(),passwordHash:pending.passwordHash,roles:[Role.CUSTOMER],wallet:{create:{dvaStatus:'PENDING'}}}});
+      const user=await tx.user.create({data:{name:pending.name,email:pending.email,phone:pending.phone,phoneVerifiedAt:new Date(),passwordHash:pending.passwordHash,roles:[Role.CUSTOMER]}});
       const token=randomBytes(32).toString('base64url');const expiresAt=new Date(Date.now()+30*24*60*60_000);
       await tx.session.create({data:{userId:user.id,tokenHash:tokenHash(token),expiresAt}});
       await tx.pendingPhoneSignup.delete({where:{id:pending.id}});
@@ -772,15 +794,15 @@ app.post('/api/v1/auth/register/verify',async(req,res,next)=>{
     void provisionDva(result.user.id);
     return res.status(201).json({data:result});
   }catch(error){
-    if(error instanceof Error&&error.message==='ACCOUNT_EXISTS')return res.status(409).json({error:{code:'ACCOUNT_EXISTS',message:'An account already uses that email or phone number.'}});
-    if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2002')return res.status(409).json({error:{code:'ACCOUNT_EXISTS',message:'An account already uses that email or phone number.'}});
+    if(error instanceof Error&&error.message==='ACCOUNT_EXISTS')return res.status(409).json({error:{code:'ACCOUNT_EXISTS',message:'This email or phone number is already linked to a Smile account. Sign in with it to apply for another role.'}});
+    if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2002')return res.status(409).json({error:{code:'ACCOUNT_EXISTS',message:'This email or phone number is already linked to a Smile account. Sign in with it to apply for another role.'}});
     if(error instanceof PhoneVerificationError)return res.status(error.status).json({error:{code:'PHONE_VERIFICATION_UNAVAILABLE',message:error.message}});
     return next(error);
   }
 });
 
 app.post('/api/v1/auth/login', async (req,res,next) => {
-  const input = z.object({identifier:loginIdentifierInput.optional(),email:emailSchema.optional(),password:passSchema})
+  const input = z.object({identifier:loginIdentifierInput.optional(),email:emailSchema.optional(),role:z.enum(['CUSTOMER','VENDOR','RIDER']).optional(),password:passSchema})
     .refine(value=>Boolean(value.identifier||value.email))
     .safeParse(req.body);
   if(!input.success) return res.status(400).json({error:{code:'INVALID_INPUT',message:'Enter your email or phone number and password.'}});
@@ -789,6 +811,8 @@ app.post('/api/v1/auth/login', async (req,res,next) => {
   try {
     const user = await findLoginUser(identifier);
     if(!user || !await verifyPassword(input.data.password,user.passwordHash)) return res.status(401).json({error:{code:'INVALID_CREDENTIALS',message:'Email or phone number and password are incorrect.'}});
+    const requestedRole=input.data.role??Role.CUSTOMER;
+    if(!canSelectRole(user.roles,requestedRole))return res.status(403).json({error:{code:'ROLE_ACCESS_DENIED',message:'This account does not have access to the selected role.'}});
     const demoAccess=canAccessDemoFeatures(user.email,user.isDemo,process.env.NODE_ENV);
     const seededDemoAccount=user.email?.toLowerCase()==='smile@gmail.com'||user.email?.endsWith('.demo@makanza.example');
     if(user.isDemo&&seededDemoAccount&&!demoAccess)return res.status(401).json({error:{code:'INVALID_CREDENTIALS',message:'Email or phone number and password are incorrect.'}});
@@ -956,19 +980,19 @@ app.post('/api/v1/auth/password',requireUser,async(req:AuthRequest,res,next)=>{
   }catch(error){return next(error);}
 });
 
-app.post('/api/v1/vendor/media/sign',requireUser,(req:AuthRequest,res)=>{
+app.post('/api/v1/vendor/media/sign',requireUser,requireRoleContext(Role.VENDOR,true),(req:AuthRequest,res)=>{
   try{return res.json({data:createVendorImageUploadSignature(req.auth!.userId)});}
   catch(error){if(error instanceof MediaProviderError)return res.status(error.status).json({error:{code:'MEDIA_UPLOAD_UNAVAILABLE',message:error.message}});return res.status(500).json({error:{code:'MEDIA_UPLOAD_UNAVAILABLE',message:'Could not prepare the image upload.'}});}
 });
-app.post('/api/v1/rider/media/sign-nin',requireUser,(req:AuthRequest,res)=>{
+app.post('/api/v1/rider/media/sign-nin',requireUser,requireRoleContext(Role.RIDER,true),(req:AuthRequest,res)=>{
   try{return res.json({data:createRiderNinUploadSignature(req.auth!.userId)});}
   catch(error){if(error instanceof MediaProviderError)return res.status(error.status).json({error:{code:'PRIVATE_DOCUMENT_UPLOAD_UNAVAILABLE',message:error.message}});return res.status(500).json({error:{code:'PRIVATE_DOCUMENT_UPLOAD_UNAVAILABLE',message:'Could not prepare a secure identity document upload.'}});}
 });
-app.post('/api/v1/rider/media/sign-profile-image',requireUser,(req:AuthRequest,res)=>{
+app.post('/api/v1/rider/media/sign-profile-image',requireUser,requireRoleContext(Role.RIDER,true),(req:AuthRequest,res)=>{
   try{return res.json({data:createRiderProfileImageUploadSignature(req.auth!.userId)});}
   catch(error){if(error instanceof MediaProviderError)return res.status(error.status).json({error:{code:'MEDIA_UPLOAD_UNAVAILABLE',message:error.message}});return res.status(500).json({error:{code:'MEDIA_UPLOAD_UNAVAILABLE',message:'Could not prepare the rider profile image upload.'}});}
 });
-app.get('/api/v1/rider/payout-banks',requireUser,async(_req,res,next)=>{try{return res.json({data:await listPaystackBanks(paystackSecret())});}catch(error){if(error instanceof PaystackError)return res.status(503).json({error:{code:'BANK_LIST_UNAVAILABLE',message:'Commercial bank list is unavailable. Try again later.'}});return next(error);}});
+app.get('/api/v1/rider/payout-banks',requireUser,requireRoleContext(Role.RIDER,true),async(_req,res,next)=>{try{return res.json({data:await listPaystackBanks(paystackSecret())});}catch(error){if(error instanceof PaystackError)return res.status(503).json({error:{code:'BANK_LIST_UNAVAILABLE',message:'Commercial bank list is unavailable. Try again later.'}});return next(error);}});
 app.put('/api/v1/rider/wallet/payout-account',requireUser,requireRole(Role.RIDER),async(req:AuthRequest,res,next)=>{
   const input=z.object({accountNumber:z.string().trim().regex(/^\d{10}$/),bankCode:z.string().trim().min(2).max(12)}).safeParse(req.body);
   if(!input.success)return res.status(400).json({error:{code:'INVALID_PAYOUT_ACCOUNT',message:'Enter a valid 10 digit NUBAN account number and choose a bank.'}});
@@ -979,14 +1003,14 @@ app.put('/api/v1/rider/wallet/payout-account',requireUser,requireRole(Role.RIDER
     if(!bank)return res.status(400).json({error:{code:'BANK_NOT_AVAILABLE',message:'Choose a supported Nigerian commercial bank.'}});
     const resolved=await resolvePaystackBankAccount(input.data.accountNumber,input.data.bankCode,paystackSecret());
     const recipient=await createPaystackTransferRecipient({name:resolved.accountName,accountNumber:resolved.accountNumber,bankCode:input.data.bankCode},paystackSecret());
-    const wallet=await ensureWallet(req.auth!.userId);
+    const wallet=await ensureWallet(req.auth!.userId,Role.RIDER);
     const updated=await prisma.wallet.update({where:{id:wallet.id},data:{payoutAccountLast4:resolved.accountNumber.slice(-4),payoutAccountName:resolved.accountName,payoutBankName:bank.name,payoutBankCode:input.data.bankCode,payoutRecipientCode:recipient.recipientCode,payoutStatus:'VERIFIED'}});
     return res.json({data:{accountLast4:updated.payoutAccountLast4,accountName:updated.payoutAccountName,bankName:updated.payoutBankName,bankCode:updated.payoutBankCode,status:updated.payoutStatus}});
   }catch(error){if(error instanceof PaystackError)return res.status(503).json({error:{code:'PAYSTACK_UNAVAILABLE',message:error.message}});return next(error);}
 });
 
 const onboardingInput = z.object({name:z.string().trim().min(2).max(120),ownerName:z.string().trim().min(2).max(100).optional(),contactPhone:z.string().trim().min(7).max(24).optional(),description:z.string().trim().max(1000).default(''),address:z.string().trim().min(5).max(250),operatingHours:vendorOperatingHoursInput,logoUrl:z.string().url().max(2048).nullable().optional(),coverImageUrl:z.string().url().max(2048).nullable().optional(),cacNumber:z.string().trim().max(50).nullable().optional(),cacDocumentUrl:z.string().url().max(2048).nullable().optional(),termsAccepted:z.literal(true)}).and(coordinatePair);
-app.post('/api/v1/vendors/onboarding',requireUser,async (req:AuthRequest,res,next) => {
+app.post('/api/v1/vendors/onboarding',requireUser,requireRoleContext(Role.VENDOR,true),async (req:AuthRequest,res,next) => {
   const input=onboardingInput.safeParse(req.body);
   if(!input.success) return res.status(400).json({error:{code:'INVALID_APPLICATION',message:'Complete the business details and accept the platform terms.'}});
   try {
@@ -999,10 +1023,9 @@ app.post('/api/v1/vendors/onboarding',requireUser,async (req:AuthRequest,res,nex
     if(!point&&mappingConfigured('geocoding')){try{point=await geocode(`${input.data.address}, Nigeria`);geocodedAt=new Date();}catch(error){console.warn(JSON.stringify({event:'vendor_geocoding_failed',error:error instanceof Error?error.message:'unknown'}));}}
     const vendor=await prisma.$transaction(async tx=>{
       const user=await tx.user.findUniqueOrThrow({where:{id:req.auth!.userId}});
-      await tx.user.update({where:{id:user.id},data:{name:input.data.ownerName??user.name,...(input.data.contactPhone?{phone:input.data.contactPhone}:{}),roles:user.roles.includes(Role.VENDOR)?user.roles:[...user.roles,Role.VENDOR]}});
-      return tx.vendor.create({data:{ownerId:user.id,name:input.data.name,description:input.data.description,address:input.data.address,contactPhone:input.data.contactPhone,logoUrl:input.data.logoUrl,coverImageUrl:input.data.coverImageUrl,cacNumber:input.data.cacNumber,cacDocumentUrl:input.data.cacDocumentUrl,latitude:point?.latitude,longitude:point?.longitude,geocodedAt,slug,status:VendorStatus.PENDING_REVIEW,isOpen:false,isDemo:user.isDemo,termsAcceptedAt:new Date(),operatingHours:{create:input.data.operatingHours}}});
+      await tx.user.update({where:{id:user.id},data:{roles:user.roles.includes(Role.VENDOR)?user.roles:[...user.roles,Role.VENDOR]}});
+      return tx.vendor.create({data:{ownerId:user.id,ownerName:input.data.ownerName??user.name,name:input.data.name,description:input.data.description,address:input.data.address,contactPhone:input.data.contactPhone,logoUrl:input.data.logoUrl,coverImageUrl:input.data.coverImageUrl,cacNumber:input.data.cacNumber,cacDocumentUrl:input.data.cacDocumentUrl,latitude:point?.latitude,longitude:point?.longitude,geocodedAt,slug,status:VendorStatus.PENDING_REVIEW,isOpen:false,isDemo:user.isDemo,termsAcceptedAt:new Date(),operatingHours:{create:input.data.operatingHours}}});
     });
-    void provisionDva(req.auth!.userId);
     return res.status(201).json({data:{id:vendor.id,name:vendor.name,status:vendor.status}});
   } catch(error) {
     if(error instanceof Prisma.PrismaClientKnownRequestError && error.code==='P2002') return res.status(409).json({error:{code:'APPLICATION_EXISTS',message:'A vendor application already exists for this account.'}});
@@ -1011,7 +1034,7 @@ app.post('/api/v1/vendors/onboarding',requireUser,async (req:AuthRequest,res,nex
 });
 
 app.get('/api/v1/vendor/profile',requireUser,requireRole(Role.VENDOR),async (req:AuthRequest,res,next)=>{
-  try { const data=await prisma.vendor.findUnique({where:{ownerId:req.auth!.userId},include:{owner:{select:{name:true}},operatingHours:{orderBy:{dayOfWeek:'asc'}}}}); if(!data)return res.status(404).json({error:{code:'VENDOR_PROFILE_NOT_FOUND',message:'No vendor application is linked to this account.'}});return res.json({data:{...data,ownerName:data.owner.name,owner:undefined}}); }
+  try { const data=await prisma.vendor.findUnique({where:{ownerId:req.auth!.userId},include:{operatingHours:{orderBy:{dayOfWeek:'asc'}}}}); if(!data)return res.status(404).json({error:{code:'VENDOR_PROFILE_NOT_FOUND',message:'No vendor application is linked to this account.'}});return res.json({data}); }
   catch(error){return next(error);}
 });
 const vendorProfileInput=z.object({name:z.string().trim().min(2).max(120),ownerName:z.string().trim().min(2).max(100),contactPhone:z.string().trim().min(7).max(24),description:z.string().trim().max(1000),address:z.string().trim().min(5).max(250),operatingHours:vendorOperatingHoursInput,logoUrl:z.string().url().max(2048).nullable(),coverImageUrl:z.string().url().max(2048).nullable(),cacNumber:z.string().trim().max(50).nullable(),cacDocumentUrl:z.string().url().max(2048).nullable()}).and(coordinatePair);
@@ -1022,9 +1045,8 @@ app.put('/api/v1/vendor/profile',requireUser,requireRole(Role.VENDOR),async(req:
     let point=input.data.latitude!==undefined?{latitude:input.data.latitude,longitude:input.data.longitude!}:null;let geocodedAt:Date|null=null;
     if(!point&&mappingConfigured('geocoding')){try{point=await geocode(`${input.data.address}, Nigeria`);geocodedAt=new Date();}catch(error){console.warn(JSON.stringify({event:'vendor_geocoding_failed',error:error instanceof Error?error.message:'unknown'}));}}
     const updated=await prisma.$transaction(async tx=>{
-      await tx.vendor.update({where:{id:vendor.id},data:{name:input.data.name,description:input.data.description,address:input.data.address,contactPhone:input.data.contactPhone,logoUrl:input.data.logoUrl,coverImageUrl:input.data.coverImageUrl,cacNumber:input.data.cacNumber,cacDocumentUrl:input.data.cacDocumentUrl,latitude:point?.latitude,longitude:point?.longitude,geocodedAt,status:vendor.status===VendorStatus.DRAFT?VendorStatus.PENDING_REVIEW:vendor.status,termsAcceptedAt:new Date()}});
+      await tx.vendor.update({where:{id:vendor.id},data:{name:input.data.name,ownerName:input.data.ownerName,description:input.data.description,address:input.data.address,contactPhone:input.data.contactPhone,logoUrl:input.data.logoUrl,coverImageUrl:input.data.coverImageUrl,cacNumber:input.data.cacNumber,cacDocumentUrl:input.data.cacDocumentUrl,latitude:point?.latitude,longitude:point?.longitude,geocodedAt,status:vendor.status===VendorStatus.DRAFT?VendorStatus.PENDING_REVIEW:vendor.status,termsAcceptedAt:new Date()}});
       await Promise.all(input.data.operatingHours.map(hour=>tx.vendorOperatingHour.upsert({where:{vendorId_dayOfWeek:{vendorId:vendor.id,dayOfWeek:hour.dayOfWeek}},create:{vendorId:vendor.id,...hour},update:{isClosed:hour.isClosed,openingTime:hour.openingTime,closingTime:hour.closingTime}})));
-      await tx.user.update({where:{id:req.auth!.userId},data:{name:input.data.ownerName,phone:input.data.contactPhone}});
       return tx.vendor.findUniqueOrThrow({where:{id:vendor.id},include:{operatingHours:{orderBy:{dayOfWeek:'asc'}}}});
     });
     return res.json({data:{...updated,ownerName:input.data.ownerName}});
@@ -1063,7 +1085,7 @@ app.delete('/api/v1/vendor/products/:productId/addons/:addonId',requireUser,requ
   try{const vendor=await prisma.vendor.findFirst({where:{ownerId:req.auth!.userId,status:{in:[VendorStatus.DRAFT,VendorStatus.PENDING_REVIEW,VendorStatus.APPROVED]}},select:{id:true}});if(!vendor)return res.status(403).json({error:{code:'VENDOR_NOT_APPROVED',message:'An approved vendor account is required.'}});const changed=await prisma.productAddon.updateMany({where:{id:routeParam(req,'addonId'),productId:routeParam(req,'productId'),product:{is:{vendorId:vendor.id}}},data:{available:false}});if(!changed.count)return res.status(404).json({error:{code:'ADDON_NOT_FOUND',message:'Extra not found for this product.'}});return res.status(204).end();}catch(error){return next(error);}
 });
 
-app.post('/api/v1/rider/onboarding',requireUser,async (req:AuthRequest,res,next)=>{
+app.post('/api/v1/rider/onboarding',requireUser,requireRoleContext(Role.RIDER,true),async (req:AuthRequest,res,next)=>{
   const input=riderApplicationInput.safeParse(req.body);
   if(!input.success){
     const invalidProfileImage=input.error.issues.some(issue=>issue.path[0]==='profileImagePublicId'||issue.path[0]==='profileImageUrl');
@@ -1096,7 +1118,7 @@ app.post('/api/v1/rider/onboarding',requireUser,async (req:AuthRequest,res,next)
       const user=await tx.user.findUniqueOrThrow({where:{id:req.auth!.userId}});
       if(!user.roles.includes(Role.RIDER))await tx.user.update({where:{id:user.id},data:{roles:[...user.roles,Role.RIDER]}});
       const profile=await tx.riderProfile.create({data:{userId:user.id,vehicleType:input.data.vehicleType,serviceArea:input.data.serviceArea,dateOfBirth:dob,ninCiphertext,ninDocumentPublicId:input.data.ninDocumentPublicId,ninDocumentVersion:input.data.ninDocumentVersion,profileImageUrl:input.data.profileImageUrl,plateNumber:input.data.plateNumber.trim()||null,residentialAddress:input.data.residentialAddress,guarantorName:input.data.guarantorName,guarantorNinCiphertext,guarantorAddress:input.data.guarantorAddress,status:VendorStatus.PENDING_REVIEW,available:false}});
-      const wallet=await tx.wallet.upsert({where:{userId:user.id},update:payoutSetup??{},create:{userId:user.id,...(payoutSetup??{})}});
+      const wallet=await tx.wallet.upsert({where:{userId_role:{userId:user.id,role:Role.RIDER}},update:payoutSetup??{},create:{userId:user.id,role:Role.RIDER,...(payoutSetup??{})}});
       return {profile,payoutAccountStatus:wallet.payoutStatus};
     });
     void provisionDva(req.auth!.userId);
@@ -1191,7 +1213,7 @@ app.post('/api/v1/rider/offers/:offerId/reject',requireUser,requireRole(Role.RID
   }catch(error){return next(error);}
 });
 app.get('/api/v1/rider/deliveries',requireUser,requireRole(Role.RIDER),async(req:AuthRequest,res,next)=>{
-  try{const rider=await prisma.riderProfile.findUnique({where:{userId:req.auth!.userId}});if(!rider||rider.status!==VendorStatus.APPROVED)return res.status(403).json({error:{code:'RIDER_NOT_APPROVED',message:'An approved rider profile is required.'}});const rows=await prisma.delivery.findMany({where:{assignedRiderId:rider.id},orderBy:{createdAt:'desc'},take:50,include:{order:{select:{id:true,displayNumber:true,status:true,subtotalMinor:true,deliveryFeeMinor:true,serviceFeeMinor:true,deliveryDistanceMeters:true,totalMinor:true,deliveryNotes:true,vendor:{select:{id:true,name:true,address:true,latitude:true,longitude:true}},customer:{select:{name:true,phone:true}},address:{select:{label:true,line1:true,city:true,latitude:true,longitude:true}},items:{select:{id:true,nameSnapshot:true,quantity:true,unitPriceMinor:true,addons:true}}}}}});const hasProofSecret=Boolean(deliveryProofSecret());const data=rows.map(({order,...delivery})=>({...delivery,pickupCode:hasProofSecret&&delivery.status===DeliveryStatus.ASSIGNED&&delivery.assignedRiderId?vendorPickupOtp(delivery.id,delivery.assignedRiderId):null,order:{...order,customer:delivery.status===DeliveryStatus.PICKED_UP?order.customer:null}}));return res.json({data});}catch(error){return next(error);}
+  try{const rider=await prisma.riderProfile.findUnique({where:{userId:req.auth!.userId}});if(!rider||rider.status!==VendorStatus.APPROVED)return res.status(403).json({error:{code:'RIDER_NOT_APPROVED',message:'An approved rider profile is required.'}});const rows=await prisma.delivery.findMany({where:{assignedRiderId:rider.id},orderBy:{createdAt:'desc'},take:50,include:{order:{select:{id:true,displayNumber:true,status:true,subtotalMinor:true,deliveryFeeMinor:true,serviceFeeMinor:true,deliveryDistanceMeters:true,totalMinor:true,deliveryNotes:true,vendor:{select:{id:true,name:true,address:true,latitude:true,longitude:true}},customer:{select:{name:true,phone:true}},address:{select:{label:true,line1:true,city:true,latitude:true,longitude:true}},items:{select:{id:true,nameSnapshot:true,quantity:true,unitPriceMinor:true,addons:true}}}}}});const hasProofSecret=Boolean(deliveryProofSecret());const data=rows.map(({order,...delivery})=>({...delivery,pickupCode:hasProofSecret&&delivery.status===DeliveryStatus.ASSIGNED&&delivery.assignedRiderId?vendorPickupOtp(delivery.id,delivery.assignedRiderId):null,order:{...order,customer:riderChatCustomer(delivery.status,order.customer)}}));return res.json({data});}catch(error){return next(error);}
 });
 app.get('/api/v1/rider/deliveries/:deliveryId/route',requireUser,requireRole(Role.RIDER),async(req:AuthRequest,res,next)=>{
   try{
@@ -1258,8 +1280,8 @@ app.post('/api/v1/rider/deliveries/:deliveryId/complete',requireUser,requireRole
       await tx.orderStatusEvent.create({data:{orderId:delivery.orderId,status:OrderStatus.DELIVERED,actorId:req.auth!.userId}});
       const order=await tx.order.findUniqueOrThrow({where:{id:delivery.orderId},select:{id:true,subtotalMinor:true,deliveryFeeMinor:true,deliveryDistanceMeters:true,isDemo:true,vendor:{select:{ownerId:true}}}});
       if(!order.isDemo){
-        if(order.subtotalMinor>0)await creditWalletInTx(tx,{userId:order.vendor.ownerId,amountMinor:order.subtotalMinor,reference:`vendor_sale_${order.id}`,type:'ORDER_EARNING',orderId:order.id,metadata:{basis:'delivered_item_subtotal'}});
-        if(order.deliveryFeeMinor>0)await creditWalletInTx(tx,{userId:rider.userId,amountMinor:order.deliveryFeeMinor,reference:`rider_delivery_${order.id}`,type:'DELIVERY_EARNING',orderId:order.id,metadata:{basis:'delivered_delivery_fee',distanceMeters:order.deliveryDistanceMeters}});
+        if(order.subtotalMinor>0)await creditWalletInTx(tx,{userId:order.vendor.ownerId,role:Role.VENDOR,amountMinor:order.subtotalMinor,reference:`vendor_sale_${order.id}`,type:'ORDER_EARNING',orderId:order.id,metadata:{basis:'delivered_item_subtotal'}});
+        if(order.deliveryFeeMinor>0)await creditWalletInTx(tx,{userId:rider.userId,role:Role.RIDER,amountMinor:order.deliveryFeeMinor,reference:`rider_delivery_${order.id}`,type:'DELIVERY_EARNING',orderId:order.id,metadata:{basis:'delivered_delivery_fee',distanceMeters:order.deliveryDistanceMeters}});
       }
     },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
     if(rider.available)await dispatchWaitingDeliveries();
@@ -1272,11 +1294,12 @@ app.post('/api/v1/rider/deliveries/:deliveryId/complete',requireUser,requireRole
   }
 });
 
-app.get('/api/v1/notifications',requireUser,async(req:AuthRequest,res,next)=>{
+app.get('/api/v1/notifications',requireUser,requireActiveAppRole,async(req:AuthRequest,res,next)=>{
   try{
+    const where={userId:req.auth!.userId,role:req.auth!.activeRole};
     const [items,unreadCount]=await Promise.all([
-      prisma.notification.findMany({where:{userId:req.auth!.userId},orderBy:{createdAt:'desc'},take:50,select:{id:true,title:true,body:true,type:true,orderId:true,readAt:true,createdAt:true}}),
-      prisma.notification.count({where:{userId:req.auth!.userId,readAt:null}}),
+      prisma.notification.findMany({where,orderBy:{createdAt:'desc'},take:50,select:{id:true,title:true,body:true,type:true,orderId:true,readAt:true,createdAt:true}}),
+      prisma.notification.count({where:{...where,readAt:null}}),
     ]);
     const orderIds=[...new Set(items.flatMap(item=>item.orderId?[item.orderId]:[]))];
     const orders=orderIds.length?await prisma.order.findMany({where:{id:{in:orderIds}},select:{id:true,displayNumber:true,items:{take:1,select:{product:{select:{imageUrl:true}}}}}}):[];
@@ -1287,23 +1310,24 @@ app.get('/api/v1/notifications',requireUser,async(req:AuthRequest,res,next)=>{
     }),unreadCount}});
   }catch(error){return next(error);}
 });
-app.patch('/api/v1/notifications/:notificationId/read',requireUser,async(req:AuthRequest,res,next)=>{
+app.patch('/api/v1/notifications/:notificationId/read',requireUser,requireActiveAppRole,async(req:AuthRequest,res,next)=>{
   try{
-    const updated=await prisma.notification.updateMany({where:{id:routeParam(req,'notificationId'),userId:req.auth!.userId,readAt:null},data:{readAt:new Date()}});
+    const where={id:routeParam(req,'notificationId'),userId:req.auth!.userId,role:req.auth!.activeRole};
+    const updated=await prisma.notification.updateMany({where:{...where,readAt:null},data:{readAt:new Date()}});
     if(!updated.count){
-      const existing=await prisma.notification.findFirst({where:{id:routeParam(req,'notificationId'),userId:req.auth!.userId},select:{id:true}});
+      const existing=await prisma.notification.findFirst({where,select:{id:true}});
       if(!existing)return res.status(404).json({error:{code:'NOTIFICATION_NOT_FOUND',message:'Notification not found.'}});
     }
     return res.json({data:{read:true}});
   }catch(error){return next(error);}
 });
-app.patch('/api/v1/notifications/read-all',requireUser,async(req:AuthRequest,res,next)=>{
+app.patch('/api/v1/notifications/read-all',requireUser,requireActiveAppRole,async(req:AuthRequest,res,next)=>{
   try{
-    const result=await prisma.notification.updateMany({where:{userId:req.auth!.userId,readAt:null},data:{readAt:new Date()}});
+    const result=await prisma.notification.updateMany({where:{userId:req.auth!.userId,role:req.auth!.activeRole,readAt:null},data:{readAt:new Date()}});
     return res.json({data:{updated:result.count}});
   }catch(error){return next(error);}
 });
-app.post('/api/v1/notifications/devices',requireUser,async(req:AuthRequest,res,next)=>{
+app.post('/api/v1/notifications/devices',requireUser,requireActiveAppRole,async(req:AuthRequest,res,next)=>{
   const input=z.object({
     token:z.string().trim().min(20).max(220).regex(/^(Expo|Exponent)PushToken\[[^\]\s]+\]$/),
     platform:z.enum(['ios','android']),
@@ -1312,8 +1336,8 @@ app.post('/api/v1/notifications/devices',requireUser,async(req:AuthRequest,res,n
   try{
     await prisma.pushDevice.upsert({
       where:{token:input.data.token},
-      update:{userId:req.auth!.userId,platform:input.data.platform},
-      create:{userId:req.auth!.userId,token:input.data.token,platform:input.data.platform},
+      update:{userId:req.auth!.userId,role:req.auth!.activeRole,platform:input.data.platform},
+      create:{userId:req.auth!.userId,role:req.auth!.activeRole,token:input.data.token,platform:input.data.platform},
     });
     return res.status(204).end();
   }catch(error){return next(error);}
@@ -1326,9 +1350,9 @@ app.delete('/api/v1/notifications/devices',requireUser,async(req:AuthRequest,res
     return res.status(204).end();
   }catch(error){return next(error);}
 });
-app.delete('/api/v1/notifications/:notificationId',requireUser,async(req:AuthRequest,res,next)=>{
+app.delete('/api/v1/notifications/:notificationId',requireUser,requireActiveAppRole,async(req:AuthRequest,res,next)=>{
   try{
-    const deleted=await prisma.notification.deleteMany({where:{id:routeParam(req,'notificationId'),userId:req.auth!.userId}});
+    const deleted=await prisma.notification.deleteMany({where:{id:routeParam(req,'notificationId'),userId:req.auth!.userId,role:req.auth!.activeRole}});
     if(!deleted.count)return res.status(404).json({error:{code:'NOTIFICATION_NOT_FOUND',message:'Notification not found.'}});
     return res.status(204).end();
   }catch(error){return next(error);}
@@ -1348,13 +1372,15 @@ app.post('/api/v1/admin/notifications',requireUser,requireAdminPermission('notif
   try{
     const users=await prisma.user.findMany({
       where:{isDemo:false,roles:{hasSome:audienceRoles[input.data.audience]}},
-      select:{id:true},
+      select:{id:true,roles:true},
     });
     const broadcastId=randomBytes(12).toString('hex');
-    const notifications=await createNotifications(prisma,users.map(user=>({
-      userId:user.id,title:input.data.title,body:input.data.body,type:'ADMIN_BROADCAST',
-      eventKey:`admin-broadcast:${broadcastId}:${user.id}`,
-    })),{dispatchPush:false});
+    const notifications=await createNotifications(prisma,users.flatMap(user=>audienceRoles[input.data.audience]
+      .filter(role=>user.roles.includes(role))
+      .map(role=>({
+        userId:user.id,role,title:input.data.title,body:input.data.body,type:'ADMIN_BROADCAST',
+        eventKey:`admin-broadcast:${broadcastId}:${user.id}:${role}`,
+      }))),{dispatchPush:false});
     await prisma.auditLog.create({data:{
       actorId:req.auth!.userId,action:'ADMIN_PUSH_NOTIFICATION_SENT',targetType:'NotificationBroadcast',targetId:broadcastId,
       metadata:{audience:input.data.audience,title:input.data.title,recipientCount:notifications.length},isDemo:false,
@@ -1530,7 +1556,7 @@ app.post('/api/v1/orders/:orderId/pay',requireUser,requireRole(Role.CUSTOMER),as
       const result=await debitWalletForOrder(req.auth!.userId,order.id,order.totalMinor);
       if(!result.paid){
         if(result.replayed)return res.json({data:{orderId:order.id,status:OrderStatus.CONFIRMED,replayed:true}});
-        const wallet=await ensureWallet(req.auth!.userId);
+        const wallet=await ensureWallet(req.auth!.userId,Role.CUSTOMER);
         return res.status(409).json({error:{code:'INSUFFICIENT_WALLET_BALANCE',message:'Your wallet balance is too low for this order.',details:{balanceMinor:wallet.balanceMinor,shortfallMinor:Math.max(0,order.totalMinor-wallet.balanceMinor)}}});
       }
       emitOrderStatusNotification(order.id,OrderStatus.CONFIRMED);
@@ -1581,11 +1607,11 @@ app.post('/api/v1/orders/:orderId/pay/verify',requireUser,requireRole(Role.CUSTO
   }
 });
 
-app.get('/api/v1/wallet',requireUser,async(req:AuthRequest,res,next)=>{
-  try { void provisionDva(req.auth!.userId); const wallet=await ensureWallet(req.auth!.userId); return res.json({data:{balanceMinor:wallet.balanceMinor,currency:wallet.currency,status:wallet.status,dva:{accountNumber:wallet.dvaAccountNumber,accountName:wallet.dvaAccountName,bankName:wallet.dvaBankName,bankSlug:wallet.dvaBankSlug,status:wallet.dvaStatus},payoutAccount:{accountLast4:wallet.payoutAccountLast4,accountName:wallet.payoutAccountName,bankName:wallet.payoutBankName,bankCode:wallet.payoutBankCode,status:wallet.payoutStatus}}}); }
+app.get('/api/v1/wallet',requireUser,requireRole(Role.CUSTOMER),async(req:AuthRequest,res,next)=>{
+  try { void provisionDva(req.auth!.userId); const wallet=await ensureWallet(req.auth!.userId,Role.CUSTOMER); return res.json({data:{balanceMinor:wallet.balanceMinor,currency:wallet.currency,status:wallet.status,dva:{accountNumber:wallet.dvaAccountNumber,accountName:wallet.dvaAccountName,bankName:wallet.dvaBankName,bankSlug:wallet.dvaBankSlug,status:wallet.dvaStatus}}}); }
   catch(error){return next(error);}
 });
-app.post('/api/v1/wallet/topup/initialize',requireUser,async(req:AuthRequest,res,next)=>{
+app.post('/api/v1/wallet/topup/initialize',requireUser,requireRole(Role.CUSTOMER),async(req:AuthRequest,res,next)=>{
   const input=z.object({amountMinor:z.number().int().min(10000).max(100_000_000),idempotencyKey:z.string().uuid().optional()}).safeParse(req.body);
   if(!input.success)return res.status(400).json({error:{code:'INVALID_TOPUP',message:'Enter a wallet top-up amount of at least ₦100.'}});
   try {
@@ -1596,7 +1622,7 @@ app.post('/api/v1/wallet/topup/initialize',requireUser,async(req:AuthRequest,res
     return res.json({data:{method:'paystack',amountMinor:input.data.amountMinor,...authorization}});
   }catch(error){if(error instanceof PaystackError)return res.status(503).json({error:{code:'PAYSTACK_UNAVAILABLE',message:error.message}});return next(error);}
 });
-app.post('/api/v1/wallet/topup/verify',requireUser,async(req:AuthRequest,res,next)=>{
+app.post('/api/v1/wallet/topup/verify',requireUser,requireRole(Role.CUSTOMER),async(req:AuthRequest,res,next)=>{
   const input=z.object({reference:z.string().trim().min(8).max(120)}).safeParse(req.body);
   if(!input.success)return res.status(400).json({error:{code:'INVALID_TOPUP_REFERENCE',message:'A valid Paystack reference is required.'}});
   try{
@@ -1606,15 +1632,15 @@ app.post('/api/v1/wallet/topup/verify',requireUser,async(req:AuthRequest,res,nex
     if(verified.metadata.purpose!=='wallet_topup'||verified.metadata.userId!==req.auth!.userId||!Number.isSafeInteger(metadataAmount)||metadataAmount!==verified.amountMinor)return res.status(404).json({error:{code:'TOPUP_NOT_FOUND',message:'This payment reference does not belong to your wallet.'}});
     const transactionReference=`paystack_${verified.reference}`;
     let credited=false;
-    try{const resCredit=await creditWallet({userId:req.auth!.userId,amountMinor:verified.amountMinor,reference:transactionReference,type:'TOPUP',metadata:{channel:verified.channel}});credited=resCredit.credited;}
+    try{const resCredit=await creditWallet({userId:req.auth!.userId,role:Role.CUSTOMER,amountMinor:verified.amountMinor,reference:transactionReference,type:'TOPUP',metadata:{channel:verified.channel}});credited=resCredit.credited;}
     catch(error){if(!(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2002')||!await prisma.walletTransaction.findUnique({where:{reference:transactionReference},select:{id:true}}))throw error;}
     if(credited)emitWalletCreditNotification(req.auth!.userId,verified.amountMinor,transactionReference,'TOPUP');
-    const wallet=await ensureWallet(req.auth!.userId);
+    const wallet=await ensureWallet(req.auth!.userId,Role.CUSTOMER);
     return res.json({data:{status:'success',credited:true,balanceMinor:wallet.balanceMinor}});
   }catch(error){if(error instanceof PaystackError)return res.status(503).json({error:{code:'PAYSTACK_UNAVAILABLE',message:error.message}});return next(error);}
 });
-app.post('/api/v1/wallet/dva/retry',requireUser,async(req:AuthRequest,res,next)=>{
-  try { const wallet=await ensureWallet(req.auth!.userId);if(wallet.dvaStatus==='ACTIVE')return res.json({data:{status:'ACTIVE'}});await prisma.wallet.update({where:{id:wallet.id},data:{dvaStatus:'PENDING'}});void provisionDva(req.auth!.userId);return res.status(202).json({data:{status:'PENDING'}}); }
+app.post('/api/v1/wallet/dva/retry',requireUser,requireRole(Role.CUSTOMER),async(req:AuthRequest,res,next)=>{
+  try { const wallet=await ensureWallet(req.auth!.userId,Role.CUSTOMER);if(wallet.dvaStatus==='ACTIVE')return res.json({data:{status:'ACTIVE'}});await prisma.wallet.update({where:{id:wallet.id},data:{dvaStatus:'PENDING'}});void provisionDva(req.auth!.userId);return res.status(202).json({data:{status:'PENDING'}}); }
   catch(error){return next(error);}
 });
 
@@ -1622,10 +1648,9 @@ app.get('/api/v1/vendor/wallet',requireUser,requireRole(Role.VENDOR),async(req:A
   try{
     const vendor=await prisma.vendor.findFirst({where:{ownerId:req.auth!.userId,status:{in:[VendorStatus.DRAFT,VendorStatus.PENDING_REVIEW,VendorStatus.APPROVED]}},select:{id:true,status:true}});
     if(!vendor)return res.status(403).json({error:{code:'VENDOR_NOT_APPROVED',message:'An approved vendor account is required.'}});
-    void provisionDva(req.auth!.userId);
-    const wallet=await ensureWallet(req.auth!.userId);
+    const wallet=await ensureWallet(req.auth!.userId,Role.VENDOR);
     const transactions=await prisma.walletTransaction.findMany({where:{walletId:wallet.id},orderBy:{createdAt:'desc'},take:50,select:{id:true,type:true,direction:true,status:true,amountMinor:true,balanceAfter:true,reference:true,orderId:true,createdAt:true}});
-    return res.json({data:{vendorStatus:vendor.status,balanceMinor:wallet.balanceMinor,currency:wallet.currency,status:wallet.status,dva:{accountNumber:wallet.dvaAccountNumber,accountName:wallet.dvaAccountName,bankName:wallet.dvaBankName,status:wallet.dvaStatus},payoutAccount:{accountLast4:wallet.payoutAccountLast4,accountName:wallet.payoutAccountName,bankName:wallet.payoutBankName,bankCode:wallet.payoutBankCode,status:wallet.payoutStatus},transactions}});
+    return res.json({data:{vendorStatus:vendor.status,balanceMinor:wallet.balanceMinor,currency:wallet.currency,status:wallet.status,payoutAccount:{accountLast4:wallet.payoutAccountLast4,accountName:wallet.payoutAccountName,bankName:wallet.payoutBankName,bankCode:wallet.payoutBankCode,status:wallet.payoutStatus},transactions}});
   }catch(error){return next(error);}
 });
 
@@ -1647,14 +1672,14 @@ app.put('/api/v1/vendor/wallet/payout-account',requireUser,requireRole(Role.VEND
     if(!bank)return res.status(400).json({error:{code:'BANK_NOT_AVAILABLE',message:'Choose a supported Nigerian bank.'}});
     const resolved=await resolvePaystackBankAccount(input.data.accountNumber,input.data.bankCode,paystackSecret());
     const recipient=await createPaystackTransferRecipient({name:resolved.accountName,accountNumber:resolved.accountNumber,bankCode:input.data.bankCode},paystackSecret());
-    const wallet=await ensureWallet(req.auth!.userId);
+    const wallet=await ensureWallet(req.auth!.userId,Role.VENDOR);
     const updated=await prisma.wallet.update({where:{id:wallet.id},data:{payoutAccountLast4:resolved.accountNumber.slice(-4),payoutAccountName:resolved.accountName,payoutBankName:bank.name,payoutBankCode:input.data.bankCode,payoutRecipientCode:recipient.recipientCode,payoutStatus:'VERIFIED'}});
     return res.json({data:{accountLast4:updated.payoutAccountLast4,accountName:updated.payoutAccountName,bankName:updated.payoutBankName,bankCode:updated.payoutBankCode,status:updated.payoutStatus}});
   }catch(error){if(error instanceof PaystackError)return res.status(503).json({error:{code:'PAYSTACK_UNAVAILABLE',message:error.message}});return next(error);}
 });
 
-async function withdrawFromWallet(input:{userId:string;amountMinor:number;idempotencyKey:string;prefix:'swv'|'swd';reason:string;insufficientMessage:string}) {
-  const wallet=await ensureWallet(input.userId);
+async function withdrawFromWallet(input:{userId:string;role:Extract<Role,'VENDOR'|'RIDER'>;amountMinor:number;idempotencyKey:string;prefix:'swv'|'swd';reason:string;insufficientMessage:string}) {
+  const wallet=await ensureWallet(input.userId,input.role);
   if(wallet.payoutStatus!=='VERIFIED'||!wallet.payoutRecipientCode)throw Object.assign(new Error('Add and verify a Nigerian bank account before withdrawing.'),{status:409,code:'PAYOUT_ACCOUNT_REQUIRED'});
   const reference=`${input.prefix}_${createHash('sha256').update(`${input.userId}:${input.idempotencyKey}`).digest('hex').slice(0,40)}`;
   let reservationCreated=false;
@@ -1689,10 +1714,9 @@ app.get('/api/v1/rider/wallet',requireUser,requireRole(Role.RIDER),async(req:Aut
   try{
     const rider=await prisma.riderProfile.findUnique({where:{userId:req.auth!.userId},select:{id:true,status:true}});
     if(!rider)return res.status(403).json({error:{code:'RIDER_PROFILE_REQUIRED',message:'Submit a rider application first.'}});
-    void provisionDva(req.auth!.userId);
-    const wallet=await ensureWallet(req.auth!.userId);
+    const wallet=await ensureWallet(req.auth!.userId,Role.RIDER);
     const transactions=await prisma.walletTransaction.findMany({where:{walletId:wallet.id},orderBy:{createdAt:'desc'},take:50,select:{id:true,type:true,direction:true,status:true,amountMinor:true,balanceAfter:true,reference:true,orderId:true,createdAt:true}});
-    return res.json({data:{riderStatus:rider.status,balanceMinor:wallet.balanceMinor,currency:wallet.currency,status:wallet.status,dva:{accountNumber:wallet.dvaAccountNumber,accountName:wallet.dvaAccountName,bankName:wallet.dvaBankName,status:wallet.dvaStatus},payoutAccount:{accountLast4:wallet.payoutAccountLast4,accountName:wallet.payoutAccountName,bankName:wallet.payoutBankName,bankCode:wallet.payoutBankCode,status:wallet.payoutStatus},transactions}});
+    return res.json({data:{riderStatus:rider.status,balanceMinor:wallet.balanceMinor,currency:wallet.currency,status:wallet.status,payoutAccount:{accountLast4:wallet.payoutAccountLast4,accountName:wallet.payoutAccountName,bankName:wallet.payoutBankName,bankCode:wallet.payoutBankCode,status:wallet.payoutStatus},transactions}});
   }catch(error){return next(error);}
 });
 
@@ -1702,7 +1726,7 @@ app.post('/api/v1/rider/wallet/withdraw',requireUser,requireRole(Role.RIDER),asy
   try{
     const rider=await prisma.riderProfile.findUnique({where:{userId:req.auth!.userId,status:VendorStatus.APPROVED},select:{id:true}});
     if(!rider)return res.status(403).json({error:{code:'RIDER_NOT_APPROVED',message:'An approved rider account is required.'}});
-    const result=await withdrawFromWallet({userId:req.auth!.userId,amountMinor:input.data.amountMinor,idempotencyKey:input.data.idempotencyKey,prefix:'swd',reason:'Smile rider wallet withdrawal',insufficientMessage:'Your rider wallet balance is too low for this withdrawal.'});
+    const result=await withdrawFromWallet({userId:req.auth!.userId,role:Role.RIDER,amountMinor:input.data.amountMinor,idempotencyKey:input.data.idempotencyKey,prefix:'swd',reason:'Smile rider wallet withdrawal',insufficientMessage:'Your rider wallet balance is too low for this withdrawal.'});
     return res.status(result.httpStatus).json({data:result.data});
   }catch(error){
     const failure=error as Error&{status?:number;code?:string};
@@ -1717,7 +1741,7 @@ app.post('/api/v1/vendor/wallet/withdraw',requireUser,requireRole(Role.VENDOR),a
   try{
     const vendor=await prisma.vendor.findFirst({where:{ownerId:req.auth!.userId,status:VendorStatus.APPROVED},select:{id:true}});
     if(!vendor)return res.status(403).json({error:{code:'VENDOR_NOT_APPROVED',message:'An approved vendor account is required.'}});
-    const result=await withdrawFromWallet({userId:req.auth!.userId,amountMinor:input.data.amountMinor,idempotencyKey:input.data.idempotencyKey,prefix:'swv',reason:'Smile vendor wallet withdrawal',insufficientMessage:'Your vendor wallet balance is too low for this withdrawal.'});
+    const result=await withdrawFromWallet({userId:req.auth!.userId,role:Role.VENDOR,amountMinor:input.data.amountMinor,idempotencyKey:input.data.idempotencyKey,prefix:'swv',reason:'Smile vendor wallet withdrawal',insufficientMessage:'Your vendor wallet balance is too low for this withdrawal.'});
     return res.status(result.httpStatus).json({data:result.data});
   }catch(error){
     const failure=error as Error&{status?:number;code?:string};
@@ -1780,15 +1804,16 @@ app.post(['/webhooks/paystack','/api/v1/webhooks/paystack'],async(req:RawRequest
       const orderId=typeof verified.metadata.orderId==='string'?verified.metadata.orderId:null;
       if(purpose==='wallet_topup'&&userId) {
         const creditReference=`paystack_${verified.reference}`;
-        const result=await creditWallet({userId,amountMinor:verified.amountMinor,reference:creditReference,type:'TOPUP',metadata:{channel:verified.channel}});
+        const result=await creditWallet({userId,role:Role.CUSTOMER,amountMinor:verified.amountMinor,reference:creditReference,type:'TOPUP',metadata:{channel:verified.channel}});
         if(result.credited)emitWalletCreditNotification(userId,verified.amountMinor,creditReference,'TOPUP');
       }
       if(verified.channel==='dedicated_nuban'&&purpose!=='wallet_topup') {
-        let wallet=verified.accountNumber?await prisma.wallet.findUnique({where:{dvaAccountNumber:verified.accountNumber},select:{userId:true}}):null;
-        if(!wallet&&verified.customerCode)wallet=await prisma.wallet.findUnique({where:{paystackCustomerCode:verified.customerCode},select:{userId:true}});
+        let wallet=verified.accountNumber?await prisma.wallet.findUnique({where:{dvaAccountNumber:verified.accountNumber},select:{userId:true,role:true}}):null;
+        if(!wallet&&verified.customerCode)wallet=await prisma.wallet.findUnique({where:{paystackCustomerCode:verified.customerCode},select:{userId:true,role:true}});
         if(wallet){
+          if(wallet.role!==Role.CUSTOMER)throw new PaystackError('Dedicated bank deposits can only credit a customer wallet.');
           const creditReference=`paystack_${verified.reference}`;
-          const result=await creditWallet({userId:wallet.userId,amountMinor:verified.amountMinor,reference:creditReference,type:'TOPUP',metadata:{channel:'dedicated_nuban'}});
+          const result=await creditWallet({userId:wallet.userId,role:Role.CUSTOMER,amountMinor:verified.amountMinor,reference:creditReference,type:'TOPUP',metadata:{channel:'dedicated_nuban'}});
           if(result.credited)emitWalletCreditNotification(wallet.userId,verified.amountMinor,creditReference,'DVA_TOPUP');
         }
       }
@@ -1916,12 +1941,12 @@ function chatMessageResponse(message:{id:string;clientMessageId:string;sender:Ch
     status:'sent' as const,
   };
 }
-app.get('/api/v1/chat/orders/:orderId/messages',requireUser,async(req:AuthRequest,res,next)=>{
+app.get('/api/v1/chat/orders/:orderId/messages',requireUser,requireActiveAppRole,async(req:AuthRequest,res,next)=>{
   try{
     const orderId=routeParam(req,'orderId');
     const delivery=await findActiveChatDelivery(orderId,req.auth!.userId);
     if(!delivery)return res.status(404).json({error:{code:'CHAT_UNAVAILABLE',message:'Chat is available only to the customer and assigned rider during an active delivery.'}});
-    if(!chatSenderFor({deliveryStatus:delivery.status,customerUserId:delivery.order.customerId,assignedRiderUserId:delivery.assignedRider?.userId??null,userId:req.auth!.userId}))return res.status(404).json({error:{code:'CHAT_UNAVAILABLE',message:'Chat is available only to the customer and assigned rider during an active delivery.'}});
+    if(!chatSenderFor({deliveryStatus:delivery.status,customerUserId:delivery.order.customerId,assignedRiderUserId:delivery.assignedRider?.userId??null,userId:req.auth!.userId,activeRole:req.auth!.activeRole===Role.CUSTOMER||req.auth!.activeRole===Role.RIDER?req.auth!.activeRole:undefined}))return res.status(404).json({error:{code:'CHAT_UNAVAILABLE',message:'Chat is available only to the customer and assigned rider during an active delivery.'}});
     const rows=await prisma.deliveryChatMessage.findMany({
       where:{deliveryId:delivery.id},
       orderBy:[{createdAt:'desc'},{id:'desc'}],
@@ -1931,14 +1956,14 @@ app.get('/api/v1/chat/orders/:orderId/messages',requireUser,async(req:AuthReques
     return res.json({data:rows.reverse().map(message=>chatMessageResponse(message,orderId))});
   }catch(error){return next(error);}
 });
-app.post('/api/v1/chat/orders/:orderId/messages',requireUser,async(req:AuthRequest,res,next)=>{
+app.post('/api/v1/chat/orders/:orderId/messages',requireUser,requireActiveAppRole,async(req:AuthRequest,res,next)=>{
   const input=chatMessageInput.safeParse(req.body);
   if(!input.success)return res.status(400).json({error:{code:'INVALID_CHAT_MESSAGE',message:'Enter a message of up to 2,000 characters.'}});
   try{
     const orderId=routeParam(req,'orderId');
     const delivery=await findActiveChatDelivery(orderId,req.auth!.userId);
     if(!delivery)return res.status(404).json({error:{code:'CHAT_UNAVAILABLE',message:'Chat is available only to the customer and assigned rider during an active delivery.'}});
-    const senderKind=chatSenderFor({deliveryStatus:delivery.status,customerUserId:delivery.order.customerId,assignedRiderUserId:delivery.assignedRider?.userId??null,userId:req.auth!.userId});
+    const senderKind=chatSenderFor({deliveryStatus:delivery.status,customerUserId:delivery.order.customerId,assignedRiderUserId:delivery.assignedRider?.userId??null,userId:req.auth!.userId,activeRole:req.auth!.activeRole===Role.CUSTOMER||req.auth!.activeRole===Role.RIDER?req.auth!.activeRole:undefined});
     if(!senderKind)return res.status(404).json({error:{code:'CHAT_UNAVAILABLE',message:'Chat is available only to the customer and assigned rider during an active delivery.'}});
     const sender=senderKind==='CUSTOMER'?ChatSender.CUSTOMER:ChatSender.RIDER;
     const message=await prisma.deliveryChatMessage.upsert({
@@ -1951,6 +1976,7 @@ app.post('/api/v1/chat/orders/:orderId/messages',requireUser,async(req:AuthReque
     if(recipientUserId){
       void createNotifications(prisma,[{
         userId:recipientUserId,
+        role:sender===ChatSender.CUSTOMER?Role.RIDER:Role.CUSTOMER,
         title:sender===ChatSender.CUSTOMER?'New message from your customer':'New message from your rider',
         body:'Open your active delivery to view the message.',
         type:'CHAT_MESSAGE',
@@ -1987,7 +2013,7 @@ app.get('/api/v1/orders/:orderId/tracking',requireUser,requireRole(Role.CUSTOMER
 });
 app.get('/api/v1/wallet/transactions',requireUser,requireRole(Role.CUSTOMER),async(req:AuthRequest,res,next)=>{
   try{
-    const wallet=await ensureWallet(req.auth!.userId);
+    const wallet=await ensureWallet(req.auth!.userId,Role.CUSTOMER);
     const [payments,walletTransactions]=await Promise.all([
       prisma.payment.findMany({where:{order:{customerId:req.auth!.userId}},orderBy:{createdAt:'desc'},take:100,select:{id:true,amountMinor:true,status:true,provider:true,providerReference:true,isDemo:true,createdAt:true,order:{select:{id:true,displayNumber:true,vendor:{select:{name:true}}}}}}),
       prisma.walletTransaction.findMany({where:{walletId:wallet.id},orderBy:{createdAt:'desc'},take:100,select:{id:true,type:true,direction:true,status:true,amountMinor:true,balanceAfter:true,reference:true,orderId:true,metadata:true,createdAt:true,order:{select:{id:true,displayNumber:true,vendor:{select:{name:true}}}}}}),
@@ -2158,10 +2184,10 @@ app.get('/api/v1/admin/customers',requireUser,requireAdminPermission('customers.
   const where:Prisma.UserWhereInput={isDemo:false,roles:{has:Role.CUSTOMER},...(input.data.q?{OR:[{name:{contains:input.data.q,mode:'insensitive'}},{email:{contains:input.data.q,mode:'insensitive'}},{phone:{contains:input.data.q}}]}:{})};
   try{
     const [data,total]=await Promise.all([
-      prisma.user.findMany({where,orderBy:{createdAt:'desc'},skip:(input.data.page-1)*input.data.limit,take:input.data.limit,select:{id:true,name:true,email:true,phone:true,createdAt:true,wallet:{select:{balanceMinor:true,status:true}},_count:{select:{orders:true,addresses:true}}}}),
+      prisma.user.findMany({where,orderBy:{createdAt:'desc'},skip:(input.data.page-1)*input.data.limit,take:input.data.limit,select:{id:true,name:true,email:true,phone:true,createdAt:true,wallets:{where:{role:Role.CUSTOMER},take:1,select:{balanceMinor:true,status:true}},_count:{select:{orders:true,addresses:true}}}}),
       prisma.user.count({where})
     ]);
-    return res.json({data,total,page:input.data.page,pageSize:input.data.limit});
+    return res.json({data:data.map(({wallets,...user})=>({...user,wallet:wallets[0]??null})),total,page:input.data.page,pageSize:input.data.limit});
   }catch(error){return next(error);}
 });
 app.get('/api/v1/admin/vendors',requireUser,requireAdminPermission('vendors.read'),async(req,res,next)=>{

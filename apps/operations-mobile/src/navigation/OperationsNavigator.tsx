@@ -78,6 +78,8 @@ export default function App(){
   const isDark=colorMode==='dark';
   const toggleTheme=()=>{const next=isDark?'light':'dark';setColorMode(next);void writeStorage('makanza-operations-theme-v1',next).catch(()=>undefined);};
   const token=session?.token;
+  const activeRole=role??selectedRole;
+  useEffect(()=>{api.setActiveRole(activeRole);},[activeRole]);
 
   const isPushPermitted=Platform.OS!=='web'&&!isRunningInExpoGo()&&process.env.EXPO_PUBLIC_ENABLE_PUSH==='true';
   useEffect(()=>{
@@ -101,14 +103,14 @@ export default function App(){
   const readAllNotifications=useCallback(async()=>{if(!token)return;try{await api.patch('/notifications/read-all',{},token);const readAt=new Date().toISOString();setNotificationInbox(current=>({...current,unreadCount:0,items:current.items.map(item=>({...item,readAt}))}));}catch(reason){setNotificationsError(reason instanceof Error?reason.message:'Could not mark notifications read.');}},[token]);
 
   useEffect(()=>{
-    if(!token||!isPushPermitted)return;
+    if(!token||!role||!session?.user.roles.includes(role)||!isPushPermitted)return;
     let active=true;
     void (async()=>{
       try{
         const Notifications=await import('expo-notifications');
         if(Platform.OS==='android')await Promise.all([
           Notifications.setNotificationChannelAsync('default',{name:'Smile updates',importance:Notifications.AndroidImportance.MAX,sound:'default',enableVibrate:true}),
-          Notifications.setNotificationChannelAsync('rider-offers',{name:'Rider delivery offers',importance:Notifications.AndroidImportance.MAX,sound:'default',enableVibrate:true,vibrationPattern:[0,500,300,500]}),
+          Notifications.setNotificationChannelAsync('rider-offers-v2',{name:'Rider delivery offers',importance:Notifications.AndroidImportance.MAX,sound:'rider_offer.wav',enableVibrate:true,vibrationPattern:[0,500,300,500]}),
         ]);
         let permission=await Notifications.getPermissionsAsync();
         if(!permission.granted)permission=await Notifications.requestPermissionsAsync();
@@ -120,9 +122,9 @@ export default function App(){
       }catch(reason){if(active)setNotice(reason instanceof Error?`Push notifications are unavailable: ${reason.message}`:'Push notifications are unavailable.');}
     })();
     return()=>{active=false;};
-  },[token,isPushPermitted]);
+  },[token,role,session?.user.roles,isPushPermitted]);
   useEffect(()=>{
-    if(!token)return;
+    if(!token||!role||!session?.user.roles.includes(role))return;
     const appState=AppState.addEventListener('change',state=>{if(state==='active')void loadNotifications(token,true);});
     const pollTimer=setInterval(()=>void loadNotifications(token,true),20000);
     if(!isPushPermitted)return()=>{appState.remove();clearInterval(pollTimer);};
@@ -139,8 +141,8 @@ export default function App(){
       });
     }).catch(reason=>{if(active)setNotificationsError(reason instanceof Error?`Push notifications are unavailable: ${reason.message}`:'Push notifications are unavailable.');});
     return()=>{active=false;received?.remove();response?.remove();appState.remove();clearInterval(pollTimer);};
-  },[token,role,loadNotifications,isPushPermitted]);
-  useEffect(()=>{if(token)void loadNotifications(token);else setNotificationInbox({items:[],unreadCount:0});},[token,loadNotifications]);
+  },[token,role,session?.user.roles,loadNotifications,isPushPermitted]);
+  useEffect(()=>{if(token&&role&&session?.user.roles.includes(role))void loadNotifications(token);else setNotificationInbox({items:[],unreadCount:0});},[token,role,session?.user.roles,loadNotifications]);
   const loadRiderData=useCallback(async(currentToken:string,quiet=false)=>{
     if(!quiet)setLoading(true);setError('');
     try{
@@ -173,10 +175,12 @@ export default function App(){
         catch{await removeStorage('makanza-ops-session');if(active)setError('Saved account data was not valid. Sign in again.');return;}
         if(!savedSession)return;
         try{
+          api.setActiveRole(preferredRole);
           const identity=await api.get<{userId:string;roles:string[];isDemo:boolean}>('/auth/me',savedSession.token);
           if(!active)return;
           const roles=identity.roles;
           const selected=resolveWorkspace(preferredRole,roles);
+          api.setActiveRole(selected);
           const restored={...savedSession,user:{...savedSession.user,roles,isDemo:identity.isDemo}};
           setSession(restored);setSelectedRole(selected);setRole(selected);
           if(selected)await writeStorage('makanza-operations-work-role-v1',selected).catch(()=>undefined);
@@ -212,7 +216,8 @@ export default function App(){
     setBusy('login');setError('');
     try{
       if(!selectedRole)throw new Error('Choose vendor or rider before signing in.');
-      const result=await api.post<Session>('/auth/login',{email,password});
+      api.setActiveRole(selectedRole);
+      const result=await api.post<Session>('/auth/login',{identifier:email.trim(),password,role:selectedRole});
       await writeStorage('makanza-ops-session',JSON.stringify(result));setSession(result);setPassword('');
       setRole(selectedRole);
       if(selectedRole==='VENDOR'&&result.user.roles.includes('VENDOR'))void loadVendorOrders(result.token);
@@ -363,8 +368,8 @@ export default function App(){
     await Promise.all([removeStorage('makanza-ops-session'),removeStorage('makanza-operations-work-role-v1')]);
     setNotice('Your Smile account has been deleted.');
   };
-  const switchRole=(next:WorkRole)=>{if(session)return;setSelectedRole(next);setRole(next);setError('');void writeStorage('makanza-operations-work-role-v1',next).catch(()=>undefined);};
-  const selectSessionWorkspace=(next:WorkRole)=>{setSelectedRole(next);setRole(next);setError('');void writeStorage('makanza-operations-work-role-v1',next).catch(()=>undefined);if(!token||!session?.user.roles.includes(next))return;if(next==='VENDOR')void loadVendorOrders(token);if(next==='RIDER')void loadRiderData(token);};
+  const switchRole=(next:WorkRole)=>{if(session)return;api.setActiveRole(next);setSelectedRole(next);setRole(next);setError('');void writeStorage('makanza-operations-work-role-v1',next).catch(()=>undefined);};
+  const selectSessionWorkspace=(next:WorkRole)=>{api.setActiveRole(next);setSelectedRole(next);setRole(next);setError('');setNotificationInbox({items:[],unreadCount:0});void writeStorage('makanza-operations-work-role-v1',next).catch(()=>undefined);if(!token||!session?.user.roles.includes(next))return;if(next==='VENDOR')void loadVendorOrders(token);if(next==='RIDER')void loadRiderData(token);};
 
   const finishOnboarding=async(nextRole?:WorkRole)=>{setHasOnboarded(true);setOnboardingReady(true);await writeStorage('makanza-operations-onboarding-v2','complete').catch(()=>undefined);if(nextRole)switchRole(nextRole);};
   const changeRole=()=>{setSelectedRole(null);setRole(null);setError('');void removeStorage('makanza-operations-work-role-v1').catch(()=>undefined);};

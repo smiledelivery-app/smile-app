@@ -7,6 +7,7 @@ export class ApiError extends Error {
 type RequestOptions = Omit<RequestInit,'headers'> & { token?:string; headers?:Record<string,string> };
 
 export function createApiClient(baseUrl:string) {
+  let activeRole:string|null=null;
   const request = async <T>(path:string,options:RequestOptions={}):Promise<T> => {
     if(!baseUrl) throw new ApiError('API URL is not configured. Set EXPO_PUBLIC_API_URL and restart the app.',0,'API_URL_MISSING');
     const controller=new AbortController();
@@ -15,7 +16,7 @@ export function createApiClient(baseUrl:string) {
       const response=await fetch(`${baseUrl.replace(/\/$/,'')}${path}`,{
         ...options,
         signal:controller.signal,
-        headers:{accept:'application/json','content-type':'application/json',...(options.token?{authorization:`Bearer ${options.token}`}:{ }),...options.headers}
+        headers:{accept:'application/json','content-type':'application/json',...(options.token?{authorization:`Bearer ${options.token}`}:{ }),...(activeRole?{'x-active-role':activeRole}:{}),...options.headers}
       });
       if(response.status===204) return undefined as T;
       const body=await response.json().catch(()=>null) as {data?:T;error?:{message?:string;code?:string;providerResponse?:unknown}}|null;
@@ -36,6 +37,7 @@ export function createApiClient(baseUrl:string) {
     } finally { clearTimeout(timeout); }
   };
   return {
+    setActiveRole:(role:string|null)=>{activeRole=role;},
     get:<T>(path:string,token?:string)=>request<T>(path,{method:'GET',token}),
     post:<T>(path:string,data:unknown,token?:string)=>request<T>(path,{method:'POST',body:JSON.stringify(data),token}),
     put:<T>(path:string,data:unknown,token?:string)=>request<T>(path,{method:'PUT',body:JSON.stringify(data),token}),

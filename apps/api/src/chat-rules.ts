@@ -14,9 +14,18 @@ export function chatSenderFor(input:{
   customerUserId:string;
   assignedRiderUserId:string|null;
   userId:string;
+  activeRole?:'CUSTOMER'|'RIDER';
 }):'CUSTOMER'|'RIDER'|null{
   if(!isChatDeliveryActive(input.deliveryStatus))return null;
+  if(input.activeRole==='CUSTOMER')return input.userId===input.customerUserId?'CUSTOMER':null;
+  if(input.activeRole==='RIDER')return input.userId===input.assignedRiderUserId?'RIDER':null;
   if(input.userId===input.customerUserId)return 'CUSTOMER';
   if(input.assignedRiderUserId&&input.userId===input.assignedRiderUserId)return 'RIDER';
+  return null;
+}
+
+export function riderChatCustomer(status:string,customer:{name:string;phone:string|null}){
+  if(status==='PICKED_UP')return customer;
+  if(status==='ASSIGNED')return {name:customer.name,phone:null};
   return null;
 }

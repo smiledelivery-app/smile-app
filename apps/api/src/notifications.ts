@@ -1,7 +1,8 @@
-import { Prisma, PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient, Role } from '@prisma/client';
 
 export type NotificationInput = {
   userId: string;
+  role: Extract<Role,'CUSTOMER'|'VENDOR'|'RIDER'>;
   title: string;
   body: string;
   type: string;
@@ -13,14 +14,14 @@ type PushPayload = {
   to: string;
   title: string;
   body: string;
-  sound: 'default';
-  channelId: 'default' | 'rider-offers';
+  sound: 'default' | 'rider_offer.wav';
+  channelId: 'default' | 'rider-offers-v2';
   priority: 'default' | 'high';
-  data: { notificationId: string; type: string; orderId?: string };
+  data: { notificationId: string; type: string; role: Role; orderId?: string };
 };
 
-type PushNotification = { id: string; userId: string; title: string; body: string; type: string; orderId: string | null };
-type PushDevice = { id: string; userId: string; token: string };
+type PushNotification = { id: string; userId: string; role:Role; title: string; body: string; type: string; orderId: string | null };
+type PushDevice = { id: string; userId: string; role:Role|null; token: string };
 
 export function notificationCopy(status: string, orderId: string, vendorName: string, displayNumber?: number|null) {
   const shortId = displayNumber ? String(displayNumber).padStart(9,'0') : orderId.slice(-8).toUpperCase();
@@ -45,6 +46,7 @@ export function notificationCopy(status: string, orderId: string, vendorName: st
 
 export function expoPushPayload(notification: {
   id: string;
+  role:Role;
   title: string;
   body: string;
   type: string;
@@ -54,25 +56,27 @@ export function expoPushPayload(notification: {
     to: token,
     title: notification.title,
     body: notification.body,
-    sound: 'default',
-    channelId: notification.type === 'RIDER_OFFER' ? 'rider-offers' : 'default',
+    sound: notification.type === 'RIDER_OFFER' ? 'rider_offer.wav' : 'default',
+    channelId: notification.type === 'RIDER_OFFER' ? 'rider-offers-v2' : 'default',
     priority: notification.type === 'RIDER_OFFER' ? 'high' : 'default',
     data: {
       notificationId: notification.id,
       type: notification.type,
+      role:notification.role,
       ...(notification.orderId ? { orderId: notification.orderId } : {}),
     },
   };
 }
 
 export function buildPushPayloads(notifications:PushNotification[],devices:PushDevice[]) {
-  const byUser=new Map<string,PushNotification[]>();
+  const byUserRole=new Map<string,PushNotification[]>();
   for(const notification of notifications){
-    const userNotifications=byUser.get(notification.userId)??[];
+    const key=`${notification.userId}:${notification.role}`;
+    const userNotifications=byUserRole.get(key)??[];
     userNotifications.push(notification);
-    byUser.set(notification.userId,userNotifications);
+    byUserRole.set(key,userNotifications);
   }
-  return devices.flatMap(device=>(byUser.get(device.userId)??[]).map(notification=>({
+  return devices.flatMap(device=>(device.role?byUserRole.get(`${device.userId}:${device.role}`)??[]:[]).map(notification=>({
     deviceId:device.id,
     ...expoPushPayload(notification,device.token),
   })));
@@ -84,8 +88,11 @@ export async function dispatchPushNotifications(
 ) {
   if (!notifications.length) return { attempted: 0, accepted: 0, failed: 0 };
   const devices = await prisma.pushDevice.findMany({
-    where: { userId: { in: [...new Set(notifications.map(item => item.userId))] } },
-    select: { id: true, token: true, userId: true },
+    where: {
+      userId:{in:[...new Set(notifications.map(item=>item.userId))]},
+      role:{in:[...new Set(notifications.map(item=>item.role))]},
+    },
+    select: { id: true, token: true, userId: true, role:true },
   });
   if (!devices.length) return { attempted: 0, accepted: 0, failed: 0 };
 
@@ -127,14 +134,14 @@ export async function dispatchPushNotifications(
 }
 
 export async function createNotifications(prisma: PrismaClient, inputs: NotificationInput[], options: { dispatchPush?: boolean } = {}) {
-  const created: Array<{ id: string; userId: string; title: string; body: string; type: string; orderId: string | null }> = [];
+  const created: Array<{ id: string; userId: string; role:Role; title: string; body: string; type: string; orderId: string | null }> = [];
   for (const input of inputs) {
     try {
       const notification = await prisma.notification.create({
         data: input,
-        select: { id: true, userId: true, title: true, body: true, type: true, orderId: true },
+        select: { id: true, userId: true, role:true, title: true, body: true, type: true, orderId: true },
       });
-      created.push(notification);
+      created.push({...notification,role:input.role});
     } catch (error) {
       if (input.eventKey && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') continue;
       throw error;

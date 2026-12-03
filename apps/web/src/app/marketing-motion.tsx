@@ -29,6 +29,6 @@ export default function MarketingMotion(){
     }
     return()=>{window.removeEventListener('scroll',updateProgress);window.removeEventListener('resize',updateProgress);};
   },[]);
-  const whatsappUrl=process.env.NEXT_PUBLIC_SMILE_WHATSAPP_URL||'https://wa.me/';
+  const whatsappUrl=process.env.NEXT_PUBLIC_SMILE_WHATSAPP_URL||'https://wa.me/+234 813 856 6336';
   return <><div data-smile-progress aria-hidden="true"/><div className="s-quick-actions"><a href={whatsappUrl} target="_blank" rel="noreferrer" aria-label="Chat with Smile on WhatsApp"><span>◔</span><b>WhatsApp</b></a><button type="button" onClick={()=>window.scrollTo({top:0,behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'})} aria-label="Scroll to top">↑</button></div></>;
 }

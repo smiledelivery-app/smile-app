@@ -245,6 +245,7 @@ function GoogleTrackingMap({
 }) {
   const mapRef = useRef<MapView>(null);
   const [mapReady, setMapReady] = useState(false);
+  const [mapLoaded, setMapLoaded] = useState(false);
 
   const allPoints = useMemo(
     () => [...[vendor, customer, rider].filter((item): item is Coordinate => !!item), ...routeCoordinates],
@@ -254,10 +255,10 @@ function GoogleTrackingMap({
   const initialRegion = useMemo(() => computeRegion(allPoints), []);
 
   useEffect(() => {
-    if (mapReady) return;
+    if (mapLoaded) return;
     const timer = setTimeout(onFallback, 8000);
     return () => clearTimeout(timer);
-  }, [mapReady, onFallback]);
+  }, [mapLoaded, onFallback]);
 
   const fitMap = useCallback(() => {
     if (!mapReady || !allPoints.length) return;
@@ -282,6 +283,7 @@ function GoogleTrackingMap({
       style={StyleSheet.absoluteFill}
       initialRegion={initialRegion}
       onMapReady={() => setMapReady(true)}
+      onMapLoaded={() => setMapLoaded(true)}
       showsCompass={false}
       toolbarEnabled={false}
     >

@@ -4,7 +4,7 @@ import {
   Eye, EyeOff, History, House, Info, Languages, LockKeyhole, LogIn, LogOut,
   Mail, Map, MapPin, Moon, Navigation, Pencil, Phone, Plus, ReceiptText,
   RefreshCw, Search, Settings, ShieldCheck, ShoppingBag, Store, Sun, Trash2, UserRound, Star,
-  TriangleAlert, Utensils, WalletCards, X, Zap, CircleDot, ImagePlus, MessageCircle, type LucideIcon,
+  TriangleAlert, Utensils, WalletCards, X, Zap, CircleDot, ImagePlus, MessageCircle, MessageCircleMore, CloudOff, Send, type LucideIcon,
 } from 'lucide-react-native';
 
 type Props={name:string;size?:number;color?:string;strokeWidth?:number};
@@ -22,7 +22,7 @@ const icons:Record<string,LucideIcon>={
   'shield-checkmark-outline':ShieldCheck,'trash-outline':Trash2,'eye-outline':Eye,'eye-off-outline':EyeOff,
   'refresh-outline':RefreshCw,'restaurant-outline':Utensils,'language-outline':Languages,
   'bag-handle-outline':ShoppingBag,'checkmark':Check,'checkmark-circle-outline':CircleCheckBig,'checkmark-done-outline':CircleCheckBig,
-  'alert-circle-outline':CircleAlert,'close-circle-outline':CircleAlert,'warning-outline':TriangleAlert,'chatbubble-outline':Phone,'logo-whatsapp':MessageCircle,'megaphone-outline':Bell,history:History,
+  'alert-circle-outline':CircleAlert,'close-circle-outline':CircleAlert,'warning-outline':TriangleAlert,'chatbubble-outline':MessageCircle,'chatbubble-ellipses-outline':MessageCircleMore,'cloud-offline-outline':CloudOff,send:Send,'call-outline':Phone,'logo-whatsapp':MessageCircle,'megaphone-outline':Bell,history:History,
 };
 
 export function AppIcon({name,size=24,color,strokeWidth=2.2}:Props){const Icon=icons[name]??CircleDot;return <Icon size={size} color={color} strokeWidth={strokeWidth}/>;}

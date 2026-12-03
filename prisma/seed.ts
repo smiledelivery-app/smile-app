@@ -26,14 +26,16 @@ async function main() {
   const tester = await prisma.user.upsert({
     where:{email:'smile@gmail.com'},
     update:{passwordHash,roles:[Role.CUSTOMER,Role.VENDOR,Role.RIDER],isDemo:true},
-    create:{email:'smile@gmail.com',name:'Smile Test User',passwordHash,roles:[Role.CUSTOMER,Role.VENDOR,Role.RIDER],isDemo:true,wallet:{create:{dvaStatus:'PENDING'}}},
+    create:{email:'smile@gmail.com',name:'Smile Test User',passwordHash,roles:[Role.CUSTOMER,Role.VENDOR,Role.RIDER],isDemo:true,wallets:{create:[{role:Role.CUSTOMER,dvaStatus:'PENDING'},{role:Role.VENDOR},{role:Role.RIDER}]}},
   });
-  await prisma.wallet.upsert({where:{userId:tester.id},update:{},create:{userId:tester.id,dvaStatus:'PENDING'}});
+  for(const role of [Role.CUSTOMER,Role.VENDOR,Role.RIDER] as const) {
+    await prisma.wallet.upsert({where:{userId_role:{userId:tester.id,role}},update:{},create:{userId:tester.id,role,dvaStatus:'PENDING'}});
+  }
   await prisma.address.upsert({where:{id:'demo-address-lekki'},update:{userId:tester.id},create:{id:'demo-address-lekki',userId:tester.id,label:'Home',line1:'Lekki Phase 1',city:'Lagos',latitude:6.4474,longitude:3.4723}});
   for(const [index,kitchen] of kitchens.entries()) {
     const email = `vendor${index+1}.demo@makanza.example`;
     const owner = index===0?tester:await prisma.user.upsert({where:{email},update:{passwordHash},create:{email,name:`${kitchen.name} Owner`,passwordHash,roles:[Role.VENDOR],isDemo:true}});
-    const vendor = await prisma.vendor.upsert({where:{slug:kitchen.slug},update:index===0?{ownerId:tester.id}:{},create:{ownerId:owner.id,name:kitchen.name,slug:kitchen.slug,address:kitchen.address,latitude:kitchen.latitude,longitude:kitchen.longitude,status:VendorStatus.APPROVED,isOpen:true,isDemo:true}});
+    const vendor = await prisma.vendor.upsert({where:{slug:kitchen.slug},update:index===0?{ownerId:tester.id,ownerName:tester.name}:{},create:{ownerId:owner.id,ownerName:owner.name,name:kitchen.name,slug:kitchen.slug,address:kitchen.address,latitude:kitchen.latitude,longitude:kitchen.longitude,status:VendorStatus.APPROVED,isOpen:true,isDemo:true}});
     for(const [productIndex,product] of kitchen.products.entries()) {
       const id = `${kitchen.slug}-item-${productIndex+1}`;
       await prisma.product.upsert({where:{id},update:{},create:{id,vendorId:vendor.id,name:product[0],description:product[1],category:kitchen.productCategory.split(' · ')[0],priceMinor:product[2],imageUrl:kitchen.image,stock:25,isDemo:true}});

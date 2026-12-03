@@ -16,7 +16,6 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@expo/dom-webview": "~57.0.1",
     "@makanza/mobile-core": "workspace:*",
     "@makanza/mobile-ui": "workspace:*",
     "expo": "~57.0.0",
@@ -33,7 +32,8 @@
     "react-native": "0.86.3",
     "react-native-maps": "~1.27.2",
     "react-native-safe-area-context": "~5.7.0",
-    "react-native-svg": "15.15.4"
+    "react-native-svg": "15.15.4",
+    "react-native-webview": "13.16.1"
   },
   "devDependencies": {
     "@types/react": "~19.2.2",

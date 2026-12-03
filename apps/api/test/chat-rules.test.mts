@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { chatMessageInput, chatSenderFor, isChatDeliveryActive } from '../src/chat-rules.ts';
+import { chatMessageInput, chatSenderFor, isChatDeliveryActive, riderChatCustomer } from '../src/chat-rules.ts';
 
 test('chat messages require nonblank text within the message limit and a safe retry ID',()=>{
   assert.deepEqual(chatMessageInput.parse({text:'  On my way  ',clientMessageId:'customer-msg-001'}),{
@@ -26,4 +26,18 @@ test('only the order customer or assigned rider can participate in active delive
   assert.equal(chatSenderFor({...participants,userId:'rider-1'}),'RIDER');
   assert.equal(chatSenderFor({...participants,userId:'vendor-1'}),null);
   assert.equal(chatSenderFor({...participants,deliveryStatus:'DELIVERED',userId:'customer-1'}),null);
+});
+
+test('active role keeps customer and rider chat access separate for a multi-role account',()=>{
+  const participants={deliveryStatus:'PICKED_UP',customerUserId:'shared-user',assignedRiderUserId:'shared-user',userId:'shared-user'};
+  assert.equal(chatSenderFor({...participants,activeRole:'CUSTOMER'}),'CUSTOMER');
+  assert.equal(chatSenderFor({...participants,activeRole:'RIDER'}),'RIDER');
+  assert.equal(chatSenderFor({...participants,activeRole:'CUSTOMER',userId:'rider-only'}),null);
+});
+
+test('assigned riders can start chat with customer name while the phone stays private until pickup',()=>{
+  const customer={name:'Customer Example',phone:'+2348000000000'};
+  assert.deepEqual(riderChatCustomer('ASSIGNED',customer),{name:customer.name,phone:null});
+  assert.deepEqual(riderChatCustomer('PICKED_UP',customer),customer);
+  assert.equal(riderChatCustomer('DELIVERED',customer),null);
 });

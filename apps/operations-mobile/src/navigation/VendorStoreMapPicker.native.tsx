@@ -1,11 +1,10 @@
 import { AppText as Text } from '@makanza/mobile-ui';
-import { WebView, type DomWebViewRef } from '@expo/dom-webview';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet, View } from 'react-native';
 import MapView, { Marker, PROVIDER_GOOGLE, type MapPressEvent, type Region } from 'react-native-maps';
+import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import type { AppColors } from '../theme/colors';
 import { hasNativeGoogleMapsSdk } from '../utils/google-maps';
-import { getLeafletMapUri } from '../utils/leaflet-html';
 
 type Coordinate={latitude:number;longitude:number};
 type Props={point:Coordinate|null;colors:AppColors;onPick:(point:Coordinate)=>void};
@@ -98,19 +97,19 @@ function GoogleStoreMapPicker({point,colors,onPick,onFallback}:{point:Coordinate
 }
 
 function LeafletStoreMapPicker({point,colors,onPick}:{point:Coordinate|null;colors:AppColors;onPick:(point:Coordinate)=>void}){
-  const webMap=useRef<DomWebViewRef>(null);
+  const webMap=useRef<WebView>(null);
   const pointRef=useRef(point);
   pointRef.current=point;
   const [mapReady,setMapReady]=useState(false);
   const [mapError,setMapError]=useState(false);
-  const source=useMemo(()=>({uri:getLeafletMapUri('vendor-store-map.html',leafletMapHtml)}),[]);
+  const source=useMemo(()=>({html:leafletMapHtml,baseUrl:'https://smile.local/'}),[]);
 
   useEffect(()=>{
     if(!point||!mapReady)return;
     webMap.current?.injectJavaScript(setWebMapPin(point));
   },[mapReady,point?.latitude,point?.longitude]);
 
-  const handleWebMessage=(event:{nativeEvent:{data:string}})=>{
+  const handleWebMessage=(event:WebViewMessageEvent)=>{
     let message:{type?:string;latitude?:number;longitude?:number};
     try{
       message=JSON.parse(event.nativeEvent.data) as typeof message;
