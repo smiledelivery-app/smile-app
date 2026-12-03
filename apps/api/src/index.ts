@@ -19,7 +19,7 @@ import { PaystackAccountResolutionError, PaystackError, assignTitanDva, createPa
 import { buildCustomerWalletActivity, isCancelledOrRefundOrderStatus, parsePaystackWebhookDva, parsePaystackWebhookRefund, shouldAllowOrderPayment } from './payment-rules.js';
 import { checkPhoneVerification, PhoneVerificationError, PHONE_VERIFICATION_EXPIRY_MINUTES, sendPhoneVerification, type PhoneVerificationChannel, type PhoneVerificationProviderResponse } from './phone-verification.js';
 import { hasAdminPermission, isAdminRole, type AdminPermission } from './admin-permissions.js';
-import { canApplyForRole, canSelectRole, hasRoleAccess, isAppRole } from './role-access.js';
+import { canApplyForRole, canSelectRole, hasRoleAccess, isAppRole, type AppRole } from './role-access.js';
 import { accountDeletionPrecheckError } from './account-deletion.js';
 import { createNotifications, dispatchPushNotifications, logNotificationError, notificationCopy, type NotificationInput } from './notifications.js';
 import { vendorOperatingHoursInput } from './vendor-hours.js';
@@ -791,7 +791,6 @@ app.post('/api/v1/auth/register/verify',async(req,res,next)=>{
       await tx.pendingPhoneSignup.delete({where:{id:pending.id}});
       return{token,expiresAt,user:{id:user.id,name:user.name,email:user.email,phone:user.phone,roles:user.roles}};
     });
-    void provisionDva(result.user.id);
     return res.status(201).json({data:result});
   }catch(error){
     if(error instanceof Error&&error.message==='ACCOUNT_EXISTS')return res.status(409).json({error:{code:'ACCOUNT_EXISTS',message:'This email or phone number is already linked to a Smile account. Sign in with it to apply for another role.'}});
@@ -910,7 +909,6 @@ app.get('/api/v1/auth/profile',requireUser,async(req:AuthRequest,res,next)=>{
   try{
     const user=await prisma.user.findUnique({where:{id:req.auth!.userId},select:{id:true,name:true,email:true,phone:true}});
     if(!user)return res.status(404).json({error:{code:'ACCOUNT_NOT_FOUND',message:'Account not found.'}});
-    void provisionDva(user.id);
     return res.json({data:user});
   }catch(error){return next(error);}
 });
@@ -1121,7 +1119,6 @@ app.post('/api/v1/rider/onboarding',requireUser,requireRoleContext(Role.RIDER,tr
       const wallet=await tx.wallet.upsert({where:{userId_role:{userId:user.id,role:Role.RIDER}},update:payoutSetup??{},create:{userId:user.id,role:Role.RIDER,...(payoutSetup??{})}});
       return {profile,payoutAccountStatus:wallet.payoutStatus};
     });
-    void provisionDva(req.auth!.userId);
     return res.status(201).json({data:{id:application.profile.id,status:application.profile.status,available:application.profile.available,payoutAccountStatus:application.payoutAccountStatus}});
   }catch(error){if(error instanceof PaystackAccountResolutionError)return res.status(400).json({error:{code:'PAYOUT_ACCOUNT_MISMATCH',message:'The account number could not be matched to the selected bank. Check both details and try again.'}});if(error instanceof PaystackError)return res.status(503).json({error:{code:'BANK_VERIFICATION_UNAVAILABLE',message:'Bank verification is temporarily unavailable. Please try again later.'}});if(error instanceof Error&&error.message.includes('RIDER_PII_ENCRYPTION_KEY'))return res.status(503).json({error:{code:'PII_ENCRYPTION_UNAVAILABLE',message:'Rider identity storage is not configured.'}});if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2002')return res.status(409).json({error:{code:'APPLICATION_EXISTS',message:'A rider application already exists.'}});return next(error);}
 });
@@ -1342,11 +1339,11 @@ app.post('/api/v1/notifications/devices',requireUser,requireActiveAppRole,async(
     return res.status(204).end();
   }catch(error){return next(error);}
 });
-app.delete('/api/v1/notifications/devices',requireUser,async(req:AuthRequest,res,next)=>{
+app.delete('/api/v1/notifications/devices',requireUser,requireActiveAppRole,async(req:AuthRequest,res,next)=>{
   const input=z.object({token:z.string().trim().min(20).max(220)}).safeParse(req.body);
   if(!input.success)return res.status(400).json({error:{code:'INVALID_PUSH_DEVICE',message:'The push token is invalid.'}});
   try{
-    await prisma.pushDevice.deleteMany({where:{userId:req.auth!.userId,token:input.data.token}});
+    await prisma.pushDevice.deleteMany({where:{userId:req.auth!.userId,role:req.auth!.activeRole,token:input.data.token}});
     return res.status(204).end();
   }catch(error){return next(error);}
 });
@@ -1365,7 +1362,7 @@ app.post('/api/v1/admin/notifications',requireUser,requireAdminPermission('notif
     audience:z.enum(['CUSTOMERS','VENDORS','RIDERS','ALL']),
   }).safeParse(req.body);
   if(!input.success)return res.status(400).json({error:{code:'INVALID_NOTIFICATION',message:'Enter a title, message, and valid recipient group.'}});
-  const audienceRoles:Record<typeof input.data.audience,Role[]> = {
+  const audienceRoles:Record<typeof input.data.audience,AppRole[]> = {
     CUSTOMERS:[Role.CUSTOMER],VENDORS:[Role.VENDOR],RIDERS:[Role.RIDER],
     ALL:[Role.CUSTOMER,Role.VENDOR,Role.RIDER],
   };
