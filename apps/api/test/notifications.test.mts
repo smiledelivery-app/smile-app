@@ -44,6 +44,20 @@ test('rider delivery offers use the prominent sound channel and high push priori
   assert.equal(payload.priority,'high');
 });
 
+test('incoming vendor orders use the bundled rider sound on their own channel',()=>{
+  const payload=expoPushPayload({
+    id:'order-1',
+    role:'VENDOR',
+    title:'New customer order',
+    body:'A customer placed an order.',
+    type:'ORDER_CONFIRMED',
+    orderId:'order-1',
+  },'ExpoPushToken[vendor]');
+  assert.equal(payload.sound,'rider_offer.wav');
+  assert.equal(payload.channelId,'vendor-orders-v2');
+  assert.equal(payload.priority,'high');
+});
+
 test('push dispatch sends rider sound-channel metadata to Expo',async()=>{
   const originalFetch=globalThis.fetch;
   let sentPayload:Array<{channelId:string;priority:string;sound:string}>=[];

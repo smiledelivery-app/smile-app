@@ -151,9 +151,9 @@ SET role = CASE
   WHEN notification.title = 'Order cancelled'
     AND notification.body LIKE '%was cancelled.%'
     AND order_record."vendorId" IS NOT NULL
-    AND vendor.ownerId = notification."userId" THEN 'VENDOR'::"Role"
+    AND vendor."ownerId" = notification."userId" THEN 'VENDOR'::"Role"
   WHEN order_record."customerId" = notification."userId" THEN 'CUSTOMER'::"Role"
-  WHEN vendor.ownerId = notification."userId" THEN 'VENDOR'::"Role"
+  WHEN vendor."ownerId" = notification."userId" THEN 'VENDOR'::"Role"
   WHEN rider_user.id = notification."userId" THEN 'RIDER'::"Role"
   ELSE NULL
 END

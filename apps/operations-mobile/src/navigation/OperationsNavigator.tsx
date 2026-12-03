@@ -111,6 +111,7 @@ export default function App(){
         if(Platform.OS==='android')await Promise.all([
           Notifications.setNotificationChannelAsync('default',{name:'Smile updates',importance:Notifications.AndroidImportance.MAX,sound:'default',enableVibrate:true}),
           Notifications.setNotificationChannelAsync('rider-offers-v2',{name:'Rider delivery offers',importance:Notifications.AndroidImportance.MAX,sound:'rider_offer.wav',enableVibrate:true,vibrationPattern:[0,500,300,500]}),
+          Notifications.setNotificationChannelAsync('vendor-orders-v2',{name:'New vendor orders',importance:Notifications.AndroidImportance.MAX,sound:'rider_offer.wav',enableVibrate:true,vibrationPattern:[0,500,300,500]}),
         ]);
         let permission=await Notifications.getPermissionsAsync();
         if(!permission.granted)permission=await Notifications.requestPermissionsAsync();

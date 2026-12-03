@@ -15,7 +15,7 @@ type PushPayload = {
   title: string;
   body: string;
   sound: 'default' | 'rider_offer.wav';
-  channelId: 'default' | 'rider-offers-v2';
+  channelId: 'default' | 'rider-offers-v2' | 'vendor-orders-v2';
   priority: 'default' | 'high';
   data: { notificationId: string; type: string; role: Role; orderId?: string };
 };
@@ -52,13 +52,16 @@ export function expoPushPayload(notification: {
   type: string;
   orderId: string | null;
 }, token: string): PushPayload {
+  const isRiderOffer=notification.type==='RIDER_OFFER';
+  const isVendorOrder=notification.role==='VENDOR'&&notification.type==='ORDER_CONFIRMED';
+  const prominentSound=isRiderOffer||isVendorOrder;
   return {
     to: token,
     title: notification.title,
     body: notification.body,
-    sound: notification.type === 'RIDER_OFFER' ? 'rider_offer.wav' : 'default',
-    channelId: notification.type === 'RIDER_OFFER' ? 'rider-offers-v2' : 'default',
-    priority: notification.type === 'RIDER_OFFER' ? 'high' : 'default',
+    sound: prominentSound ? 'rider_offer.wav' : 'default',
+    channelId: isRiderOffer ? 'rider-offers-v2' : isVendorOrder ? 'vendor-orders-v2' : 'default',
+    priority: prominentSound ? 'high' : 'default',
     data: {
       notificationId: notification.id,
       type: notification.type,
