@@ -1,5 +1,6 @@
 import { AppText as Text } from '@makanza/mobile-ui';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import type { Session } from '@makanza/mobile-core';
 import { Ionicons } from '../components/AppIcon';
 import type { AppColors } from '../theme/colors';
@@ -34,53 +35,55 @@ export default function AccountScreen({
   const s = styles(p);
 
   return (
-    <View style={s.screen}>
-      <PageHeader title="Account" onBack={onBack} p={p} />
-      <ScrollView contentContainerStyle={s.page} showsVerticalScrollIndicator={false}>
-        <View style={s.identityGroup}>
-          <InfoRow icon="person-outline" value={session.user.name} p={p} />
-          <InfoRow icon="mail-outline" value={session.user.email || 'No email added'} p={p} last />
-        </View>
+    <SafeAreaView edges={['top']} style={{ flex: 1, backgroundColor: p.primary }}>
+      <View style={s.screen}>
+        <PageHeader title="Account" onBack={onBack} p={p} />
+        <ScrollView contentContainerStyle={s.page} showsVerticalScrollIndicator={false}>
+          <View style={s.identityGroup}>
+            <InfoRow icon="person-outline" value={session.user.name} p={p} />
+            <InfoRow icon="mail-outline" value={session.user.email || 'No email added'} p={p} last />
+          </View>
 
-        <View style={s.actionGroup}>
-          <ActionRow
-            icon="lock-closed-outline"
-            title="Change password"
-            onPress={onPassword}
-            p={p}
-          />
-          <ActionRow
-            icon="phone-portrait-outline"
-            title="Change phone number"
-            onPress={onEdit}
-            p={p}
-          />
-          <ActionRow
-            icon="megaphone-outline"
-            title="Manage privacy"
-            onPress={onPrivacy}
-            p={p}
-          />
-          <ActionRow
-            icon="trash-outline"
-            title="Delete my account and data"
-            onPress={onDeleteAccount}
-            p={p}
-          />
-          {guest ? (
-            <Pressable accessibilityRole="button" onPress={onSignIn} style={({ pressed }) => [s.actionRow, s.lastRow, pressed && s.pressed]}>
-              <View style={s.actionIcon}><Ionicons name="log-in-outline" size={24} color={p.ink} /></View>
-              <Text style={s.actionTitle}>Log in</Text>
-            </Pressable>
-          ) : (
-            <Pressable accessibilityRole="button" onPress={onSignOut} style={({ pressed }) => [s.actionRow, s.lastRow, pressed && s.pressed]}>
-            <Ionicons name="log-out-outline" size={19} color={p.ink} />
-            <Text style={s.actionTitle}>Log out</Text>
-          </Pressable>
-          )}
-        </View>
-      </ScrollView>
-    </View>
+          <View style={s.actionGroup}>
+            <ActionRow
+              icon="lock-closed-outline"
+              title="Change password"
+              onPress={onPassword}
+              p={p}
+            />
+            <ActionRow
+              icon="phone-portrait-outline"
+              title="Change phone number"
+              onPress={onEdit}
+              p={p}
+            />
+            <ActionRow
+              icon="megaphone-outline"
+              title="Manage privacy"
+              onPress={onPrivacy}
+              p={p}
+            />
+            <ActionRow
+              icon="trash-outline"
+              title="Delete my account and data"
+              onPress={onDeleteAccount}
+              p={p}
+            />
+            {guest ? (
+              <Pressable accessibilityRole="button" onPress={onSignIn} style={({ pressed }) => [s.actionRow, s.lastRow, pressed && s.pressed]}>
+                <View style={s.actionIcon}><Ionicons name="log-in-outline" size={24} color={p.ink} /></View>
+                <Text style={s.actionTitle}>Log in</Text>
+              </Pressable>
+            ) : (
+              <Pressable accessibilityRole="button" onPress={onSignOut} style={({ pressed }) => [s.actionRow, s.lastRow, pressed && s.pressed]}>
+                <Ionicons name="log-out-outline" size={19} color={p.ink} />
+                <Text style={s.actionTitle}>Log out</Text>
+              </Pressable>
+            )}
+          </View>
+        </ScrollView>
+      </View>
+    </SafeAreaView>
   );
 }
 

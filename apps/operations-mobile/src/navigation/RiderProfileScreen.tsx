@@ -1,6 +1,6 @@
 import { AppText as Text } from '@makanza/mobile-ui';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import type { Session } from '@makanza/mobile-core';
@@ -281,7 +281,7 @@ export default function RiderProfileScreen(p:{token:string;user:Session['user'];
     </>}
     {page==='help'&&<Info title="Help & support" body="For help with rider access, deliveries, or your account, contact Smile support." c={c}/>}
     {page==='about'&&<Info title="About Smile" body="Smile connects neighbourhood customers, vendors, and riders for local delivery." c={c}/>}
-    {page==='privacy'&&<Info title="Your privacy" body="Your profile, location, and delivery details are used to operate your rider account and fulfil deliveries. Location sharing stops when you go offline." c={c}/>}
+    {page==='privacy'&&<><Info title="Your privacy" body="Your profile, location, and delivery details are used to operate your rider account and fulfil deliveries. Location sharing stops when you go offline." c={c}/><Pressable accessibilityRole="link" onPress={()=>void Linking.openURL('https://smiledelivery24.com/privacy').catch(()=>Alert.alert('Privacy policy','Could not open the full privacy policy.'))} style={{padding:16,alignItems:'center'}}><Text style={{fontSize:13,fontWeight:'900',color:c.green}}>Read the full Privacy Policy</Text></Pressable></>}
     {page==='delete'&&<><Text style={s.copy}>Deleting your account removes access to your rider profile and other Smile services. This cannot be undone.</Text><FormField label="Current password" value={currentPassword} onChangeText={setCurrentPassword} secureTextEntry dark={c.isDark}/><PrimaryButton title={busy?'Deleting…':'Delete account'} disabled={busy||!currentPassword} secondary onPress={deleteAccount} style={s.button}/></>}
     {error?<Text accessibilityRole="alert" style={s.error}>{error}</Text>:null}{notice?<Text style={s.notice}>{notice}</Text>:null}
   </ScrollView></KeyboardAvoidingView>;

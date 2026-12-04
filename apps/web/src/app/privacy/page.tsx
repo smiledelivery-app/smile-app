@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import Link from 'next/link';
 import { Footer, Header } from '../marketing';
 
 export const metadata: Metadata = {
@@ -14,52 +15,55 @@ export default function PrivacyPolicyPage() {
       <main>
         <article className="s-legal">
           <h1>Privacy Policy</h1>
-          <p className="s-legal-date">Last updated: November 4, 2026</p>
+          <p className="s-legal-date">Last updated: December 4, 2026</p>
 
           <p>
-            This policy explains how Smile collects and uses information when you visit
-            smiledelivery24.com or use Smile customer, vendor, and rider services. It applies to
-            customers placing orders, businesses using Smile to manage listings and orders, and
-            riders using Smile delivery tools.
+            Smile Technologies (“Smile”, “we”, “us”) operates the Smile Delivery customer app,
+            Smile Operations vendor and rider app, and smiledelivery24.com. This policy explains
+            how we collect, use, disclose, protect, retain, and delete personal information when
+            you use those services.
           </p>
 
           <section>
             <h2>Information we collect</h2>
             <ul>
               <li>
-                <strong>Account details:</strong> name, email address, phone number, password
-                credentials, account roles, and phone-verification status.
+                <strong>Account and authentication details:</strong> your name, email address,
+                phone number, account role, phone-verification status, password hash, and sign-in
+                session records.
               </li>
               <li>
-                <strong>Orders and support:</strong> items ordered, order and delivery status,
-                delivery notes, cancellation reasons, support requests, and related
-                communications.
+                <strong>Orders and transactions:</strong> items and quantities ordered, prices,
+                order and delivery status, delivery instructions, cancellation details, wallet
+                balances and transactions, and payment or payout references.
               </li>
               <li>
-                <strong>Addresses and location:</strong> saved delivery addresses and coordinates.
-                If you use rider features, the app may collect your location while you are actively
-                online or completing a delivery. Rider location sharing is foreground-only; the app
-                does not request background location.
+                <strong>Addresses and location:</strong> addresses and coordinates you save or
+                choose for delivery. If you choose to use your current location, the app requests
+                foreground location access for that feature. Rider location is collected only
+                while foreground location sharing is active for rider work; we do not request
+                background location access.
               </li>
               <li>
-                <strong>Vendor information:</strong> business name, description, address, contact
-                details, opening hours, product and menu information, images, and application or
-                business-registration details and documents you submit.
+                <strong>Vendor information:</strong> owner and business contact details, store
+                address and location, opening hours, menus, product details, photos, and business
+                registration information or documents you submit.
               </li>
               <li>
-                <strong>Rider information:</strong> application and profile details such as date of
-                birth, vehicle and plate details, service area, residential and guarantor details,
-                identity information, and payout details where requested for rider onboarding or
-                payment.
+                <strong>Rider information:</strong> application and profile details, date of birth,
+                identity information and documents (including NIN details where submitted),
+                profile photo, vehicle and plate details, residential and guarantor details,
+                service area, and payout account information.
               </li>
               <li>
-                <strong>Payment and wallet records:</strong> transaction amounts, status,
-                references, and limited account or payout information needed to operate payment
-                features. Payment providers may collect payment credentials directly.
+                <strong>Messages and support:</strong> messages sent between a customer and an
+                assigned rider during an active delivery, support requests, and communications
+                with Smile.
               </li>
               <li>
-                <strong>Service and security records:</strong> sign-in sessions and records needed
-                to secure accounts, investigate problems, and maintain the service.
+                <strong>Device and service records:</strong> device platform and push-notification
+                token, notification delivery and read status, sign-in sessions, and records used
+                to secure, troubleshoot, and operate the service.
               </li>
             </ul>
           </section>
@@ -67,48 +71,50 @@ export default function PrivacyPolicyPage() {
           <section>
             <h2>How we use information</h2>
             <p>
-              We use information to create and manage accounts; verify phone numbers; show stores
-              and products; receive and fulfill orders; coordinate pickup and delivery; calculate
-              routes; provide support; administer vendor and rider applications; process payments
-              or payouts where those features are enabled; protect the service; and meet legal,
-              accounting, and safety requirements.
+              We use information to create and secure accounts; verify phone numbers; display
+              stores and products; receive and fulfil orders; coordinate pickup and delivery;
+              provide order updates and support; review vendor and rider applications; process
+              payments, wallets, or payouts where enabled; prevent misuse; maintain service
+              records; and meet legal, accounting, and safety requirements.
             </p>
           </section>
 
           <section>
-            <h2>When we share information</h2>
+            <h2>How information is shared</h2>
             <p>
-              We share only information needed to operate Smile, including with the people and
-              providers involved in a transaction:
+              We share information only as needed to provide Smile, protect the service, or comply
+              with law:
             </p>
             <ul>
               <li>
-                The business fulfilling an order receives the order details and information needed
-                to prepare it.
+                The vendor fulfilling an order receives the order details needed to prepare it.
+                The assigned rider receives delivery and location details needed to complete the
+                delivery. Customers and riders may receive each other’s relevant contact and order
+                details while coordinating an active delivery.
               </li>
               <li>
-                The rider assigned to a delivery receives the delivery details and customer
-                location information needed to complete that delivery.
+                Google Maps services may receive addresses or coordinates to geocode addresses,
+                show maps, or calculate routes.
               </li>
               <li>
-                Google Maps may receive an address or coordinates when geocoding an address or
-                calculating a route.
+                Paystack and relevant banking or payment providers process payment, wallet, or
+                payout transactions where those features are enabled. Phone-verification messages
+                are handled by Infobip.
               </li>
               <li>
-                Phone-verification providers may process your phone number and verification
-                request. Payment and banking providers, including Paystack where configured, may
-                process payment or payout information.
+                Cloudinary stores vendor and rider photos and rider application documents.
+                Notification delivery may involve Expo and the device platform’s push service
+                (Google or Apple). Hosting, database, and infrastructure providers process data
+                for us to operate Smile.
               </li>
               <li>
-                Hosting, database, and other service providers process information for us to run
-                Smile. We may also disclose information when required by law or to protect people,
-                rights, and the service.
+                We may disclose information when required by law or when reasonably necessary to
+                protect users, the public, our rights, or the service.
               </li>
             </ul>
             <p>
-              Vendor names, business descriptions, business locations, menus, and other listing
-              information intended for customers may be publicly visible. We do not sell personal
-              information.
+              Store and product listing details intended for customers may be publicly visible.
+              We do not sell personal information or use it for third-party targeted advertising.
             </p>
           </section>
 
@@ -116,63 +122,90 @@ export default function PrivacyPolicyPage() {
             <h2>Payments</h2>
             <p>
               The current demo checkout is restricted to non-production environments and does not
-              charge real money. Where real payment or wallet features are enabled, third-party
-              payment and banking providers process the relevant transactions under their own
-              privacy terms. Smile receives transaction records and references needed to manage
-              orders, wallets, and support; do not send full card details to Smile by email or
-              support message.
+              charge real money. Where real payment or wallet features are enabled, payment
+              providers process the relevant transactions under their own privacy terms. Smile
+              receives transaction records and references needed to manage orders, wallets, and
+              support. Do not send full card details or passwords to Smile by email or support
+              message.
             </p>
           </section>
 
           <section>
             <h2>Location and mapping</h2>
             <p>
-              Customer addresses may be geocoded to support delivery. Riders can share their
-              location while using rider services so Smile can offer and coordinate deliveries.
-              Google-derived geocoded coordinates are refreshed or removed after 30 days; the
-              address you supplied remains available for the service. You can turn off location
-              permission in your device settings, although some rider features will then be
-              unavailable.
+              We use saved addresses and coordinates to calculate delivery availability, fees, and
+              routes. Riders can share their location while using rider services so Smile can offer
+              and coordinate deliveries. Rider location sharing is foreground-only and can be
+              stopped by going offline or changing device permissions. Google-derived address
+              coordinates are refreshed or removed after 30 days; the address you supplied remains
+              available until you remove it or delete your account.
             </p>
           </section>
 
           <section>
             <h2>Retention and account deletion</h2>
             <p>
-              We keep information for as long as needed to provide Smile, manage orders and
-              accounts, resolve disputes, protect the service, and meet legal or accounting
-              requirements. When a customer account is deleted, direct profile details are removed
-              and saved addresses are anonymized. Order, payment, safety, and audit records may be
-              retained where needed for the purposes above. Vendor and rider accounts should
-              contact support to close because their business or delivery records may need separate
-              handling.
+              We keep information while it is needed to provide Smile and for legitimate
+              operational purposes. Retention depends on the type of record and whether it is
+              needed for an active account, order, payment, dispute, safety investigation, fraud
+              prevention, or legal or accounting obligation. Google-derived coordinates are
+              refreshed or removed after 30 days.
+            </p>
+            <p>
+              You can request account deletion in the app or, if you cannot access the app, through
+              our <Link href="/delete-account">account deletion page</Link>. Once a request is
+              verified and can be processed, we remove or de-identify profile and account
+              information in our active systems, including saved addresses, push tokens, and
+              identity or application details where applicable. We revoke active sessions. Order,
+              payment, wallet, safety, and audit records may be retained when required for legal,
+              accounting, fraud-prevention, or dispute purposes, and are restricted or
+              de-identified where practical. Requests may be delayed while active vendor orders,
+              rider deliveries, or pending withdrawals are resolved.
+            </p>
+            <p>
+              Vendor and rider photos and application documents are stored by Cloudinary. If you
+              want a provider-hosted file removed as part of an account deletion request, identify
+              it in your request so we can process the removal with the provider. Provider-side
+              copies may remain until that process is complete or where retention is legally
+              required.
             </p>
           </section>
 
           <section>
             <h2>Your choices and privacy requests</h2>
             <p>
-              You can update account details and saved addresses through the app. You may request
-              access to, correction of, or deletion of your personal information by emailing{' '}
-              <a href="mailto:hello@smile.delivery">hello@smile.delivery</a>. We may need to verify
-              your identity before acting on a request and may retain information where the law
-              permits or requires it.
+              You can update account details and saved addresses through the app and manage
+              location permissions in your device settings. You may request access to or correction
+              of your information by emailing{' '}
+              <a href="mailto:hello@smile.delivery">hello@smile.delivery</a>. We may verify your
+              identity before acting on a request. Do not email passwords, full payment details, or
+              identity documents.
             </p>
           </section>
 
           <section>
-            <h2>Security and changes</h2>
+            <h2>Security</h2>
             <p>
-              We use safeguards intended to protect information, but no online service can
-              guarantee absolute security. We may update this policy as Smile changes. The date at
-              the top shows when it was most recently revised.
+              We use safeguards designed to protect personal information, including password
+              hashing, encryption for sensitive identity fields, access controls, and encrypted
+              connections where supported. No online service can guarantee absolute security.
+            </p>
+          </section>
+
+          <section>
+            <h2>Changes to this policy</h2>
+            <p>
+              We may update this policy when our services or data practices change. We will update
+              the revision date above. If a change materially affects how we handle personal
+              information, we will provide notice through the service where appropriate.
             </p>
           </section>
 
           <section>
             <h2>Contact</h2>
             <p>
-              For privacy questions or requests, contact{' '}
+              Smile Technologies is the developer and privacy contact for the services described
+              here. For privacy questions or requests, email{' '}
               <a href="mailto:hello@smile.delivery">hello@smile.delivery</a>.
             </p>
           </section>

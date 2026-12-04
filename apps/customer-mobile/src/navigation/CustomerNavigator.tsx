@@ -496,7 +496,7 @@ export default function App(){
   const primaryTab=(['home','search','orders','wallet','profile'] as const).includes(screen as 'home'|'search'|'orders'|'wallet'|'profile')||screen==='account'||screen==='app-settings';
   const activeTab:CustomerTab=screen==='account'||screen==='app-settings'?'profile':screen as CustomerTab;
   const brandStatusBar=screen==='profile'||screen==='account';
-  return <SafeAreaView style={[styles.safe,brandStatusBar&&{backgroundColor:palette.primary}]}><StatusBar barStyle={brandStatusBar||isDark||screen==='menu'?'light-content':'dark-content'} backgroundColor={brandStatusBar?'transparent':screen==='menu'?'#174c52':palette.canvas} translucent={brandStatusBar}/>{screen==='home'&&<View style={styles.header}>
+  return <SafeAreaView edges={screen==='account'?['right','bottom','left']:['top','right','bottom','left']} style={[styles.safe,brandStatusBar&&{backgroundColor:palette.primary}]}><StatusBar barStyle={brandStatusBar||isDark||screen==='menu'?'light-content':'dark-content'} backgroundColor={brandStatusBar?palette.primary:screen==='menu'?'#174c52':palette.canvas} translucent={false}/>{screen==='home'&&<View style={styles.header}>
     <View style={{flex:1,minWidth:0}}>
       <Pressable accessibilityRole="button" accessibilityLabel="Choose delivery location" style={styles.locationRow} onPress={()=>setAddressPicker(true)}>
         <Ionicons name="location-outline" size={18} color={palette.primary}/>

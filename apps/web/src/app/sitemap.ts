@@ -9,6 +9,7 @@ const publicPaths = [
   '/riders',
   '/vendors',
   '/privacy',
+  '/delete-account',
 ];
 
 export default function sitemap(): MetadataRoute.Sitemap {

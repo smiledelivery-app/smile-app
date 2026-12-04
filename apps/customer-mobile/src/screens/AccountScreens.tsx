@@ -1,7 +1,7 @@
 import { AppTextInput as TextInput } from '@makanza/mobile-ui';
 import { AppText as Text } from '@makanza/mobile-ui';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Image, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Linking, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Ionicons } from '../components/AppIcon';
 import type { Product, Session, Vendor } from '@makanza/mobile-core';
 import type { AppColors } from '../theme/colors';
@@ -122,6 +122,7 @@ export function FavoritesScreen({colors,token,vendors,favoriteIds,products,onBac
 
 type InfoKind='help'|'about'|'privacy'|'account-required';
 const CUSTOMER_APP_VERSION='0.1.0';
+const PRIVACY_POLICY_URL='https://smiledelivery24.com/privacy';
 const ABOUT_FEATURES=[
   {icon:'storefront-outline',title:'Discover nearby places',detail:'Browse local kitchens and stores around your delivery area.'},
   {icon:'bag-handle-outline',title:'Order with confidence',detail:'Choose your items, confirm your address, and review fees before checkout.'},
@@ -205,6 +206,7 @@ export function AccountInfoScreen({kind,colors,onBack}:{kind:InfoKind;colors:App
       <View style={s.infoBullet}><Ionicons name={kind==='privacy'?'shield-checkmark-outline':'checkmark'} size={17} color={p.primary}/></View>
       <View style={{flex:1}}><Text style={s.rowTitle}>{title}</Text><Text style={s.body}>{detail}</Text></View>
     </View>)}</View>}
+    {kind==='privacy'&&<Pressable accessibilityRole="link" onPress={()=>void Linking.openURL(PRIVACY_POLICY_URL).catch(()=>Alert.alert('Privacy policy','Could not open the full privacy policy.'))} style={{padding:16,alignItems:'center'}}><Text style={{color:p.primary,fontSize:14,fontWeight:'800'}}>Read the full Privacy Policy</Text></Pressable>}
   </ScrollView>;
 }
 

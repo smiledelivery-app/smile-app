@@ -1,6 +1,6 @@
 import { AppText as Text, AppTextInput as TextInput } from '@makanza/mobile-ui';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Alert, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, View, type TextInputProps } from 'react-native';
+import { ActivityIndicator, Alert, Linking, Modal, Platform, Pressable, ScrollView, StyleSheet, Switch, View, type TextInputProps } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { api } from '../services/api';
 import { Ionicons } from '../components/AppIcon';
@@ -78,7 +78,7 @@ export function OperationsInfoScreen({kind,role,colors:c,onBack}:{kind:'help'|'a
     about:{title:'About Smile',intro:'Local service, delivered with a smile.',items:[['Smile Operations','Version 0.1.0'],['Your workspace',`${role} tools for managing day-to-day operations on Smile.`],['Built for local delivery','Smile connects customers, local businesses, and delivery riders.']]},
     privacy:{title:'Privacy policy',intro:'How Smile uses your account information.',items:[['Account details','Your name, email, and phone number identify your account and help Smile contact you.'],['Workspace information',role==='Vendor'?'Store details, order records, and payout setup are used to operate your vendor workspace.':'Your rider application, service area, availability, and delivery records are used to operate your rider workspace.'],['Location data','Rider location is shared only while foreground location sharing is active in the app.'],['Your choices','You can update profile details, manage app preferences, or delete your account from Account or Settings once active orders and deliveries are finished.']]},
   }[kind];
-  return <ScrollView style={s.pageScreen} contentContainerStyle={s.page}><Back onBack={onBack} c={c}/><Text style={s.kicker}>{kind==='privacy'?'ACCOUNT & PRIVACY':'SMILE OPERATIONS'}</Text><Text style={s.title}>{content.title}</Text><Text style={s.subtitle}>{content.intro}</Text>{content.items.map(([title,detail])=><View key={title} style={s.infoCard}><Text style={s.rowTitle}>{title}</Text><Text style={s.rowCopy}>{detail}</Text></View>)}</ScrollView>;
+  return <ScrollView style={s.pageScreen} contentContainerStyle={s.page}><Back onBack={onBack} c={c}/><Text style={s.kicker}>{kind==='privacy'?'ACCOUNT & PRIVACY':'SMILE OPERATIONS'}</Text><Text style={s.title}>{content.title}</Text><Text style={s.subtitle}>{content.intro}</Text>{content.items.map(([title,detail])=><View key={title} style={s.infoCard}><Text style={s.rowTitle}>{title}</Text><Text style={s.rowCopy}>{detail}</Text></View>)}{kind==='privacy'&&<Pressable accessibilityRole="link" onPress={()=>void Linking.openURL('https://smiledelivery24.com/privacy').catch(()=>Alert.alert('Privacy policy','Could not open the full privacy policy.'))} style={s.infoCard}><Text style={[s.rowTitle,{color:c.green}]}>Read the full Privacy Policy</Text></Pressable>}</ScrollView>;
 }
 
 export function VendorSettingsScreen({colors:c,onBack,dark,onTheme,onPrivacy,onHelp,onAbout,onDeleteAccount,role}:{colors:AppColors;onBack:()=>void;dark:boolean;onTheme:()=>void;onPrivacy:()=>void;onHelp:()=>void;onAbout:()=>void;onDeleteAccount:()=>void;role:'Vendor'|'Rider'}){
