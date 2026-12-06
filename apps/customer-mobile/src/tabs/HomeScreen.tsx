@@ -2,7 +2,7 @@ import { AppTextInput as TextInput } from '@makanza/mobile-ui';
 import { AppText as Text } from '@makanza/mobile-ui';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, FlatList, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, FlatList, Image, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '../components/AppIcon';
 import EmptyBasketIllustration from '../components/EmptyBasketIllustration';
 import DeliveryRiderIllustration from '../components/DeliveryRiderIllustration';
@@ -20,6 +20,9 @@ type HomeListRow=
   |{key:string;type:'search'}
   |{key:string;type:'categories'}
   |{key:string;type:'sections'}
+  |{key:string;type:'popular';entry:PopularProduct}
+  |{key:'popular-error';type:'popular-error'}
+  |{key:'nearby';type:'nearby'}
   |{key:string;type:'vendor';vendor:Vendor};
 type Category={name:'Restaurants'|'Groceries'|'Pharmacy'|'More';term:string;icon:'silverware-fork-knife'|'cart-outline'|'medical-bag'|'dots-horizontal'};
 const categories:Category[]=[
@@ -81,6 +84,8 @@ function travelText(vendor:Vendor,userLocation:UserLocation|null){
 export default function HomeScreen({vendors,userLocation,popularProducts,popularLoading,popularError,loading,error,query,dark,customerName,onQuery,onSearch,onOpen,onRetry}:Props){
   const c=customerPalette(dark?darkColors:lightColors);
   const s=styles(c);
+  const {width:screenWidth}=useWindowDimensions();
+  const featuredVendorWidth=Math.min(190,(screenWidth-customerSpace.lg*2-11)/2);
   const [selectedCategory,setSelectedCategory]=useState<Category['name']|''>('');
   const [heroIndex,setHeroIndex]=useState(0);
   const featuredVendors=vendors.filter(vendor=>!vendor.demo||vendor.cuisine.toLowerCase().includes('restaurant')).slice(0,6);
@@ -110,6 +115,9 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
     {key:'search',type:'search'},
     {key:'categories',type:'categories'},
     {key:'sections',type:'sections'},
+    ...popularProducts.slice(0,12).map(entry=>({key:`popular:${entry.vendor.id}:${entry.product.id}`,type:'popular' as const,entry})),
+    ...(popularError&&popularProducts.length?[{key:'popular-error' as const,type:'popular-error' as const}]:[]),
+    {key:'nearby',type:'nearby'},
     ...vendors.map(vendor=>({key:`vendor:${vendor.id}`,type:'vendor' as const,vendor})),
   ];
 
@@ -166,7 +174,7 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
         {featuredVendors.length>0&&<View style={s.section}>
           <View style={s.sectionHeading}><Text style={s.sectionTitle}>Popular vendors</Text><Pressable accessibilityRole="button" onPress={()=>onSearch('restaurant')} hitSlop={8}><Text style={s.seeAll}>See all →</Text></Pressable></View>
           <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.featuredList}>
-            {featuredVendors.map(vendor=><Pressable key={vendor.id} accessibilityRole="button" accessibilityHint={`Opens the ${vendor.name} menu`} onPress={()=>onOpen(vendor)} style={s.featuredCard}>
+            {featuredVendors.map(vendor=><Pressable key={vendor.id} accessibilityRole="button" accessibilityHint={`Opens the ${vendor.name} menu`} onPress={()=>onOpen(vendor)} style={[s.featuredCard,{width:featuredVendorWidth}]}>
               <View style={s.featuredImageWrap}>
                 <SafeItemImage storeImage={vendor.image} style={s.featuredImage} fallbackStyle={s.imageFallback} iconColor={c.primary} iconSize={25}/>
                 <View style={s.ratingBadge}><Ionicons name="star" size={11} color={c.accent}/><Text style={s.ratingText}>{vendor.rating?.toFixed(1)??'New'}</Text></View>
@@ -182,17 +190,19 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
         <View style={s.section}>
           <View style={s.sectionHeading}><View><Text style={s.sectionTitle}>Popular near you</Text><Text style={s.sectionSubtitle}>Dishes people are enjoying</Text></View><Pressable accessibilityRole="button" onPress={()=>onSearch()} hitSlop={8}><Text style={s.seeAll}>See all</Text></Pressable></View>
           {popularLoading&&!popularProducts.length?<ActivityIndicator color={c.primary} style={s.loader}/>
-          :popularProducts.length===0?popularError?<View style={s.inlineState}><Ionicons name="alert-circle-outline" size={19} color={c.danger}/><Text style={s.inlineStateText}>{popularError}</Text></View>
-          :<View style={s.emptyState}><View accessibilityRole="image" accessibilityLabel="Empty basket illustration" style={s.emptyBasket}><EmptyBasketIllustration primary={c.primary} accent={c.accent}/></View><Text style={s.stateTitle}>No popular dishes yet</Text><Text style={s.stateText}>Dishes will appear here as nearby kitchens add their menus.</Text></View>
-          :<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.popularList}>
-            {popularProducts.slice(0,12).map(({product,vendor})=><Pressable key={`${vendor.id}:${product.id}`} accessibilityRole="button" accessibilityHint={`Browse ${vendor.name}'s menu`} onPress={()=>onOpen(vendor)} style={s.popularCard}>
-              <SafeItemImage productImage={product.imageUrl} storeImage={vendor.image} style={s.popularImage} fallbackStyle={s.popularFallback} iconColor={c.primary} iconSize={24}/>
-              <Text numberOfLines={1} style={s.popularName}>{product.name}</Text><Text numberOfLines={1} style={s.popularVendor}>{vendor.name}</Text><Text style={s.popularPrice}>{money(product.priceMinor)}</Text>
-            </Pressable>)}
-          </ScrollView>}
-          {popularError&&popularProducts.length>0?<Text style={s.softError}>{popularError}</Text>:null}
+          :popularProducts.length===0?(popularError?<View style={s.inlineState}><Ionicons name="alert-circle-outline" size={19} color={c.danger}/><Text style={s.inlineStateText}>{popularError}</Text></View>
+          :<View style={s.emptyState}><View accessibilityRole="image" accessibilityLabel="Empty basket illustration" style={s.emptyBasket}><EmptyBasketIllustration primary={c.primary} accent={c.accent}/></View><Text style={s.stateTitle}>No popular dishes yet</Text><Text style={s.stateText}>Dishes will appear here as nearby kitchens add their menus.</Text></View>):null}
         </View>
+      </>;
 
+      if(item.type==='popular')return <Pressable accessibilityRole="button" accessibilityHint={`Browse ${item.entry.vendor.name}'s menu`} onPress={()=>onOpen(item.entry.vendor)} style={s.popularCard}>
+        <SafeItemImage productImage={item.entry.product.imageUrl} storeImage={item.entry.vendor.image} style={s.popularImage} fallbackStyle={s.popularFallback} iconColor={c.primary} iconSize={24}/>
+        <View style={s.popularDetails}><Text numberOfLines={1} style={s.popularName}>{item.entry.product.name}</Text><Text numberOfLines={1} style={s.popularVendor}>{item.entry.vendor.name}</Text><Text style={s.popularPrice}>{money(item.entry.product.priceMinor)}</Text></View>
+      </Pressable>;
+
+      if(item.type==='popular-error')return <Text style={s.softError}>{popularError}</Text>;
+
+      if(item.type==='nearby')return <>
         <View style={s.sectionHeadingList}><View><Text style={s.sectionTitle}>All nearby places</Text><Text style={s.sectionSubtitle}>Browse what’s open around you</Text></View><Text style={s.count}>{vendors.length} places</Text></View>
         {loading&&!vendors.length?<ActivityIndicator color={c.primary} style={s.loader}/>
         :error&&!vendors.length?<View style={s.state}><View style={s.stateIcon}><Ionicons name="alert-circle-outline" size={22} color={c.danger}/></View><Text style={s.stateTitle}>Places didn’t load</Text><Text style={s.stateText}>{error}</Text><Pressable accessibilityRole="button" onPress={onRetry} style={s.retry}><Text style={s.retryText}>Try again</Text></Pressable></View>
@@ -264,8 +274,8 @@ const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   sectionSubtitle:{fontSize:10,lineHeight:15,color:c.muted,marginTop:3},
   seeAll:{fontSize:12,fontWeight:'800',color:c.primary},
   featuredList:{paddingHorizontal:customerSpace.lg,gap:11},
-  featuredCard:{width:152,overflow:'hidden',borderWidth:1,borderColor:c.border,borderRadius:customerRadius.md,backgroundColor:c.surface},
-  featuredImageWrap:{height:78,position:'relative',backgroundColor:c.surfaceAlt},
+  featuredCard:{overflow:'hidden',borderWidth:1,borderColor:c.border,borderRadius:customerRadius.md,backgroundColor:c.surface},
+  featuredImageWrap:{height:104,position:'relative',backgroundColor:c.surfaceAlt},
   featuredImage:{width:'100%',height:'100%',backgroundColor:c.surfaceAlt},
   imageFallback:{width:'100%',height:'100%',alignItems:'center',justifyContent:'center',backgroundColor:c.primarySoft},
   featuredDetails:{paddingHorizontal:9,paddingTop:7,paddingBottom:8},
@@ -276,13 +286,13 @@ const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   ratingText:{fontSize:10,fontWeight:'800',color:c.ink},
   meta:{fontSize:10,lineHeight:15,color:c.muted,marginTop:4},
   deliveryMeta:{fontSize:10,lineHeight:15,fontWeight:'700',color:c.primary,marginTop:5},
-  popularList:{paddingHorizontal:customerSpace.lg,gap:10},
-  popularCard:{width:148,padding:8,borderWidth:1,borderColor:c.border,borderRadius:customerRadius.md,backgroundColor:c.surface},
-  popularImage:{width:'100%',height:94,borderRadius:customerRadius.sm,backgroundColor:c.surfaceAlt},
-  popularFallback:{width:'100%',height:94,borderRadius:customerRadius.sm,alignItems:'center',justifyContent:'center',backgroundColor:c.primarySoft},
-  popularName:{fontSize:12,lineHeight:16,fontWeight:'800',color:c.ink,marginTop:8},
-  popularVendor:{fontSize:10,lineHeight:14,color:c.muted,marginTop:2},
-  popularPrice:{fontSize:11,lineHeight:15,fontWeight:'900',color:c.primary,marginTop:6},
+  popularCard:{overflow:'hidden',marginHorizontal:customerSpace.lg,marginBottom:10,borderWidth:1,borderColor:c.border,borderRadius:customerRadius.md,backgroundColor:c.surface},
+  popularImage:{width:'100%',height:200,backgroundColor:c.surfaceAlt},
+  popularFallback:{width:'100%',height:200,alignItems:'center',justifyContent:'center',backgroundColor:c.primarySoft},
+  popularDetails:{padding:12},
+  popularName:{fontSize:14,lineHeight:19,fontWeight:'800',color:c.ink},
+  popularVendor:{fontSize:12,lineHeight:17,color:c.muted,marginTop:4},
+  popularPrice:{fontSize:13,lineHeight:18,fontWeight:'900',color:c.primary,marginTop:8},
   inlineState:{flexDirection:'row',alignItems:'center',gap:9,padding:14,marginHorizontal:customerSpace.lg,borderRadius:customerRadius.md,backgroundColor:c.surfaceAlt},
   inlineStateText:{flex:1,fontSize:11,lineHeight:16,color:c.muted},
   softError:{fontSize:10,lineHeight:15,color:c.danger,marginHorizontal:customerSpace.lg,marginTop:8},

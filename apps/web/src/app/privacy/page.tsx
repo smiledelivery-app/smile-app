@@ -121,11 +121,25 @@ export default function PrivacyPolicyPage() {
           <section>
             <h2>Payments</h2>
             <p>
-              The current demo checkout is restricted to non-production environments and does not
-              charge real money. Where real payment or wallet features are enabled, payment
-              providers process the relevant transactions under their own privacy terms. Smile
-              receives transaction records and references needed to manage orders, wallets, and
-              support. Do not send full card details or passwords to Smile by email or support
+              Payments are processed in Nigerian naira (NGN). For Paystack checkout, you enter your
+              payment details in Paystack’s checkout; Paystack processes the payment and sends
+              Smile a transaction reference and status. Smile verifies successful transactions
+              with Paystack before confirming an order or adding funds to a wallet. Smile does not
+              receive your full card number or security code through this checkout.
+            </p>
+            <p>
+              You can add money to a Smile wallet through Paystack checkout or by transferring
+              money to a dedicated account provided by Paystack. Wallet top-ups are credited after
+              Paystack confirms receipt. Paying with a Smile wallet debits the available balance.
+              Vendor earnings and rider delivery earnings are credited to their Smile wallets
+              after delivery is completed. Eligible vendor and rider balances can be withdrawn to
+              a verified bank account; Paystack processes those transfers.
+            </p>
+            <p>
+              Smile stores transaction amounts, references, payment status, and related records to
+              manage orders, wallets, refunds, reconciliation, security, and support. Paystack and
+              relevant banks process payment and transfer information under their own privacy
+              terms. Do not send payment credentials or passwords to Smile by email or support
               message.
             </p>
           </section>

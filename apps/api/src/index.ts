@@ -306,15 +306,16 @@ async function provisionDva(userId:string) {
     if(!user)return;
     if(user.isDemo)return;
     const wallet=await ensureWallet(user.id,Role.CUSTOMER); if(wallet.dvaStatus==='ACTIVE'||wallet.dvaAccountNumber)return;
-    if(!paystackSecret()||!user.email||!user.phone){const missing=!paystackSecret()?'PAYSTACK_SECRET_KEY':!user.email?'email_address':'phone_number';await prisma.wallet.update({where:{id:wallet.id},data:{dvaStatus:'FAILED'}});console.warn(JSON.stringify({event:'dva_provision_skipped',userId,reason:`missing_${missing}`}));return;}
+    if(!paystackSecret()||!user.email||!user.phone){const missing=!paystackSecret()?'PAYSTACK_SECRET_KEY':!user.email?'email_address':'phone_number';const message=!paystackSecret()?'Virtual accounts are temporarily unavailable. Please contact support.':!user.email?'Add a valid email address to your profile, then retry.':'Add a valid phone number to your profile, then retry.';await prisma.wallet.update({where:{id:wallet.id},data:{dvaStatus:'FAILED',dvaError:message}});console.warn(JSON.stringify({event:'dva_provision_skipped',userId,reason:`missing_${missing}`}));return;}
     const names=nameParts(user.name);
     const customerCode=wallet.paystackCustomerCode??await createPaystackCustomer({...names,email:user.email,phone:user.phone},paystackSecret());
     if(!wallet.paystackCustomerCode)await prisma.wallet.update({where:{id:wallet.id},data:{paystackCustomerCode:customerCode}});
     const dva=await assignTitanDva({customerCode},paystackSecret());
-    await prisma.wallet.update({where:{id:wallet.id},data:{paystackCustomerCode:customerCode,dvaId:dva.id,dvaAccountNumber:dva.accountNumber,dvaAccountName:dva.accountName,dvaBankName:dva.bankName,dvaBankSlug:dva.bankSlug,dvaStatus:'ACTIVE'}});
+    await prisma.wallet.update({where:{id:wallet.id},data:{paystackCustomerCode:customerCode,dvaId:dva.id,dvaAccountNumber:dva.accountNumber,dvaAccountName:dva.accountName,dvaBankName:dva.bankName,dvaBankSlug:dva.bankSlug,dvaStatus:'ACTIVE',dvaError:null}});
   } catch(error) {
-    await ensureWallet(userId,Role.CUSTOMER).then(wallet=>prisma.wallet.update({where:{id:wallet.id},data:{dvaStatus:'FAILED'}})).catch(()=>undefined);
-    console.error(JSON.stringify({event:'dva_provision_failed',userId,errorType:error instanceof Error?error.name:'unknown',message:(error instanceof Error?error.message:'Unknown Paystack error').slice(0,180)}));
+    const message=(error instanceof Error?error.message:'Unknown Paystack error').slice(0,240);
+    await ensureWallet(userId,Role.CUSTOMER).then(wallet=>prisma.wallet.update({where:{id:wallet.id},data:{dvaStatus:'FAILED',dvaError:message}})).catch(()=>undefined);
+    console.error(JSON.stringify({event:'dva_provision_failed',userId,errorType:error instanceof Error?error.name:'unknown',message}));
   } finally {
     dvaProvisioning.delete(userId);
   }
@@ -1605,7 +1606,7 @@ app.post('/api/v1/orders/:orderId/pay/verify',requireUser,requireRole(Role.CUSTO
 });
 
 app.get('/api/v1/wallet',requireUser,requireRole(Role.CUSTOMER),async(req:AuthRequest,res,next)=>{
-  try { void provisionDva(req.auth!.userId); const wallet=await ensureWallet(req.auth!.userId,Role.CUSTOMER); return res.json({data:{balanceMinor:wallet.balanceMinor,currency:wallet.currency,status:wallet.status,dva:{accountNumber:wallet.dvaAccountNumber,accountName:wallet.dvaAccountName,bankName:wallet.dvaBankName,bankSlug:wallet.dvaBankSlug,status:wallet.dvaStatus}}}); }
+  try { void provisionDva(req.auth!.userId); const wallet=await ensureWallet(req.auth!.userId,Role.CUSTOMER); return res.json({data:{balanceMinor:wallet.balanceMinor,currency:wallet.currency,status:wallet.status,dva:{accountNumber:wallet.dvaAccountNumber,accountName:wallet.dvaAccountName,bankName:wallet.dvaBankName,bankSlug:wallet.dvaBankSlug,status:wallet.dvaStatus,error:wallet.dvaError}}}); }
   catch(error){return next(error);}
 });
 app.post('/api/v1/wallet/topup/initialize',requireUser,requireRole(Role.CUSTOMER),async(req:AuthRequest,res,next)=>{
@@ -1637,7 +1638,7 @@ app.post('/api/v1/wallet/topup/verify',requireUser,requireRole(Role.CUSTOMER),as
   }catch(error){if(error instanceof PaystackError)return res.status(503).json({error:{code:'PAYSTACK_UNAVAILABLE',message:error.message}});return next(error);}
 });
 app.post('/api/v1/wallet/dva/retry',requireUser,requireRole(Role.CUSTOMER),async(req:AuthRequest,res,next)=>{
-  try { const wallet=await ensureWallet(req.auth!.userId,Role.CUSTOMER);if(wallet.dvaStatus==='ACTIVE')return res.json({data:{status:'ACTIVE'}});await prisma.wallet.update({where:{id:wallet.id},data:{dvaStatus:'PENDING'}});void provisionDva(req.auth!.userId);return res.status(202).json({data:{status:'PENDING'}}); }
+  try { const wallet=await ensureWallet(req.auth!.userId,Role.CUSTOMER);if(wallet.dvaStatus==='ACTIVE')return res.json({data:{status:'ACTIVE'}});await prisma.wallet.update({where:{id:wallet.id},data:{dvaStatus:'PENDING',dvaError:null}});void provisionDva(req.auth!.userId);return res.status(202).json({data:{status:'PENDING'}}); }
   catch(error){return next(error);}
 });
 
@@ -1773,6 +1774,7 @@ app.post(['/webhooks/paystack','/api/v1/webhooks/paystack'],async(req:RawRequest
             ...(dva.bankName?{dvaBankName:dva.bankName}:{}),
             ...(dva.bankSlug?{dvaBankSlug:dva.bankSlug}:{}),
             dvaStatus:'ACTIVE',
+            dvaError:null,
           },
         });
       }
@@ -1782,7 +1784,7 @@ app.post(['/webhooks/paystack','/api/v1/webhooks/paystack'],async(req:RawRequest
       if(dva.customerCode){
         await prisma.wallet.updateMany({
           where:{paystackCustomerCode:dva.customerCode,dvaStatus:{not:'ACTIVE'}},
-          data:{dvaStatus:'FAILED'},
+          data:{dvaStatus:'FAILED',dvaError:'Paystack could not assign a dedicated account. Check the Paystack business configuration and retry.'},
         });
       }
     }

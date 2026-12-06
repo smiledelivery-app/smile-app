@@ -24,7 +24,7 @@ type Transaction = {
   order?: { id?: string|null; displayNumber?: number|null; vendor?: { name?: string|null }|null }|null;
 };
 type Filter = 'ALL' | 'PENDING' | 'FAILED' | 'SUCCESS' | 'REFUNDED';
-type WalletSummary={balanceMinor:number;currency:string;status:string;dva:{accountNumber:string|null;accountName:string|null;bankName:string|null;bankSlug:string|null;status:string}};
+type WalletSummary={balanceMinor:number;currency:string;status:string;dva:{accountNumber:string|null;accountName:string|null;bankName:string|null;bankSlug:string|null;status:string;error:string|null}};
 const filters: { id: Filter; label: string }[] = [
   { id: 'ALL', label: 'All' },
   { id: 'PENDING', label: 'Pending' },
@@ -70,7 +70,7 @@ export default function WalletScreen({ token, demoMode, colors, onBack, onSignIn
       setBalanceAvailable(true);
       setBalanceFromApi(true);
       setDva(wallet.dva);
-      setDvaError('');
+      setDvaError(wallet.dva.error??'');
     }catch(reason){
       const message=reason instanceof Error?reason.message:'Could not load wallet details.';
       setBalanceAvailable(false);
@@ -115,7 +115,7 @@ export default function WalletScreen({ token, demoMode, colors, onBack, onSignIn
     setLoading(true);
     setError('');
     api.get<WalletSummary>('/wallet',token)
-      .then(wallet=>{if(active){setBalanceMinor(wallet.balanceMinor);setBalanceAvailable(true);setBalanceFromApi(true);setDva(wallet.dva);}})
+      .then(wallet=>{if(active){setBalanceMinor(wallet.balanceMinor);setBalanceAvailable(true);setBalanceFromApi(true);setDva(wallet.dva);setDvaError(wallet.dva.error??'');}})
       .catch(reason=>{if(active){const message=reason instanceof Error?reason.message:'Could not load wallet balance.';setError(message);setDvaError(message);}});
     api.get<Transaction[]>('/wallet/transactions', token)
       .then(rows => { if (active) setTransactions(rows); })
@@ -129,7 +129,7 @@ export default function WalletScreen({ token, demoMode, colors, onBack, onSignIn
     let active=true;
     const timer=setInterval(()=>{
       void api.get<WalletSummary>('/wallet',token)
-        .then(wallet=>{if(active){setBalanceMinor(wallet.balanceMinor);setBalanceAvailable(true);setBalanceFromApi(true);setDva(wallet.dva);setDvaError('');}})
+        .then(wallet=>{if(active){setBalanceMinor(wallet.balanceMinor);setBalanceAvailable(true);setBalanceFromApi(true);setDva(wallet.dva);setDvaError(wallet.dva.error??'');}})
         .catch(reason=>{if(active)setDvaError(reason instanceof Error?reason.message:'Could not refresh dedicated account status.');});
     },5000);
     return()=>{active=false;clearInterval(timer);};
@@ -209,7 +209,7 @@ export default function WalletScreen({ token, demoMode, colors, onBack, onSignIn
     setDvaError('');
     try{
       const result=await api.post<{status:string}>('/wallet/dva/retry',{},token);
-      setDva(current=>current?{...current,status:result.status}:{accountNumber:null,accountName:null,bankName:null,bankSlug:null,status:result.status});
+      setDva(current=>current?{...current,status:result.status,error:null}:{accountNumber:null,accountName:null,bankName:null,bankSlug:null,status:result.status,error:null});
       setNotice(result.status==='ACTIVE'?'Your dedicated account is ready.':'Account setup was restarted. This screen will update automatically.');
       await refreshWallet();
     }catch(reason){
@@ -260,7 +260,7 @@ export default function WalletScreen({ token, demoMode, colors, onBack, onSignIn
         <Text style={s.dvaCopy}>Use this account number for bank transfers. Funds received are credited to your Smile wallet.</Text>
       </View>
       :dva?.status==='PENDING'?<View style={s.dvaStatusRow}><ActivityIndicator color={p.primary}/><Text style={s.dvaCopy}>Your account is being set up. This screen checks for updates automatically.</Text></View>
-      :dva?.status==='FAILED'?<View><Text style={s.dvaCopy}>We couldn’t set up your dedicated account. Check that your profile has a valid email and phone number, then retry. If it keeps failing, Paystack may need to enable dedicated accounts for your business.</Text><Pressable accessibilityRole="button" disabled={dvaRetryBusy} onPress={()=>void retryDva()} style={[s.dvaButton,dvaRetryBusy&&{opacity:.65}]}><Text style={s.dvaButtonText}>{dvaRetryBusy?'Retrying…':'Retry account setup'}</Text></Pressable>{dvaError?<Text style={s.dvaError}>{dvaError}</Text>:null}</View>
+      :dva?.status==='FAILED'?<View><Text style={s.dvaCopy}>{dvaError||'We couldn’t set up your dedicated account. Check that your profile has a valid email and phone number, then retry. If it keeps failing, Paystack may need to enable dedicated accounts for your business.'}</Text><Pressable accessibilityRole="button" disabled={dvaRetryBusy} onPress={()=>void retryDva()} style={[s.dvaButton,dvaRetryBusy&&{opacity:.65}]}><Text style={s.dvaButtonText}>{dvaRetryBusy?'Retrying…':'Retry account setup'}</Text></Pressable></View>
       :dva?.status==='ACTIVE'?<Text style={s.dvaError}>{dvaError||'Your account is active, but its details are unavailable. Please contact support.'}</Text>
       :dvaError?<Text style={s.dvaError}>{dvaError}</Text>
       :<View style={s.dvaStatusRow}><ActivityIndicator color={p.primary}/><Text style={s.dvaCopy}>Loading your account details…</Text></View>}

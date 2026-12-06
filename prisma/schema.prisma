@@ -355,6 +355,7 @@ model Wallet {
   dvaBankSlug         String?
   dvaId               String?  @unique
   dvaStatus           String   @default("PENDING")
+  dvaError            String?
   payoutAccountLast4  String?
   payoutAccountName   String?
   payoutBankName      String?
