@@ -7,5 +7,6 @@ coverage/
 web-build/
 .env
 .env.*
+play-store-assets/
 !.env.example
 *.log
