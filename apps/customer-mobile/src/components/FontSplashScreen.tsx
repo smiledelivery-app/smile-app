@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { Animated, Easing, Image, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export default function FontSplashScreen() {
+  const insets = useSafeAreaInsets();
   const pulse = useRef(new Animated.Value(0.92)).current;
   const opacity = useRef(new Animated.Value(0.45)).current;
 
@@ -29,7 +31,7 @@ export default function FontSplashScreen() {
         <Image accessibilityLabel="Smile logo" source={require('../../assets/logo-transparent.png')} resizeMode="contain" style={s.brandMark} />
         <Text style={s.brand}>smile</Text>
       </Animated.View>
-      <Animated.View style={[s.loadingCopy, { opacity }]}>
+      <Animated.View style={[s.loadingCopy, { opacity, bottom: insets.bottom + 116 }]}>
         <Text style={s.kicker}>A LITTLE JOY, DELIVERED</Text>
         <Text style={s.message}>Getting things ready for you.</Text>
         <View style={s.progressTrack}><View style={s.progressFill} /></View>

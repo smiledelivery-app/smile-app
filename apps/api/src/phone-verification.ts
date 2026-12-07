@@ -80,6 +80,51 @@ function infobipSettings() {
   return { baseUrl, apiKey: apiKey!, applicationId: applicationId!, messageId: messageId!, sender: sender! };
 }
 
+function sendarSettings() {
+  const apiUrl = process.env.SENDAR_API_URL?.trim() || 'https://sms-submit.sendar.io';
+  let url: URL;
+  try { url = new URL(apiUrl); } catch { throw new PhoneVerificationError('SENDAR_API_URL must be a valid HTTPS URL.', 503); }
+  if (url.protocol !== 'https:' || url.pathname !== '/' || url.search || url.hash) throw new PhoneVerificationError('SENDAR_API_URL must be an HTTPS origin without a path.', 503);
+  const apiKey = process.env.SENDAR_API_KEY?.trim();
+  const senderId = process.env.SENDAR_SENDER_ID?.trim();
+  const walletType = process.env.SENDAR_WALLET_TYPE?.trim() || 'transactional';
+  const missing = [!apiKey && 'SENDAR_API_KEY', !senderId && 'SENDAR_SENDER_ID'].filter(Boolean);
+  if (missing.length) throw new PhoneVerificationError(`Sendar SMS is missing server configuration: ${missing.join(', ')}.`, 503);
+  return { apiUrl: url.origin, apiKey: apiKey!, senderId: senderId!, walletType };
+}
+
+type SendarResponse = { status?: boolean; data?: Array<{ message_id?: string; status?: string }> };
+
+async function sendSendarSmsVerification(phone: string, fetcher: typeof fetch): Promise<PhoneVerificationResult> {
+  const config = sendarSettings();
+  const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+  let response: Response;
+  try {
+    response = await fetcher(`${config.apiUrl}/api/sms/send`, {
+      method: 'POST',
+      headers: { 'API-KEY': config.apiKey, 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({
+        contact: [{ number: phone.replace(/^\+/, ''), body: `Your Smile verification code is ${code}. It expires in ${PHONE_VERIFICATION_EXPIRY_MINUTES} minutes.`, sms_type: 'plain' }],
+        wallet_type: config.walletType,
+        sender_id: config.senderId,
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch (error) {
+    const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+    throw new PhoneVerificationError(timedOut ? 'Sendar SMS request timed out.' : 'Could not reach the Sendar SMS API.');
+  }
+  const body = await response.json().catch(() => null) as SendarResponse | null;
+  if (!response.ok || body?.status !== true) {
+    console.error(JSON.stringify({ event: 'sendar_sms_send_rejected', status: response.status }));
+    throw new PhoneVerificationError(`Sendar rejected the verification SMS (HTTP ${response.status}).`, 502, { httpStatus: response.status });
+  }
+  const messageId = body.data?.[0]?.message_id;
+  console.info(JSON.stringify({ event: 'sendar_sms_message_accepted', providerMessageId: messageId ?? null }));
+  const digest = createHmac('sha256', config.apiKey).update(`${phone}:${code}`).digest('hex');
+  return { pinId: `sendar:${digest}`, providerResponse: { httpStatus: response.status, ...(messageId ? { messageId } : {}) } };
+}
+
 function whatsappSettings() {
   const baseUrl = infobipBaseUrl();
   const apiKey = process.env.INFOBIP_API_KEY?.trim();
@@ -174,6 +219,8 @@ async function infobipRequest(path: string, payload: Record<string, string>, fet
 export async function sendPhoneVerification(phone: string, channel: PhoneVerificationChannel, fetcher: typeof fetch = fetch, email?: string): Promise<PhoneVerificationResult> {
   if (configuredTestCode()) return { pinId: 'test-code' };
   if (channel === 'whatsapp') return sendWhatsAppVerification(phone, fetcher, email);
+  if ((process.env.SMS_PROVIDER?.trim().toLowerCase() || 'infobip') === 'sendar') return sendSendarSmsVerification(phone, fetcher);
+  if (process.env.SMS_PROVIDER && process.env.SMS_PROVIDER.trim().toLowerCase() !== 'infobip') throw new PhoneVerificationError('SMS_PROVIDER must be either sendar or infobip.', 503);
   const config = infobipSettings();
   const response = await infobipRequest('/2fa/2/pin', {
     applicationId: config.applicationId, messageId: config.messageId, from: config.sender, to: phone.replace(/^\+/, ''),
@@ -194,6 +241,12 @@ export async function checkPhoneVerification(pinId: string, phone: string, code:
   if (pinId.startsWith('whatsapp:')) {
     const config = whatsappSettings();
     const storedDigest = Buffer.from(pinId.slice('whatsapp:'.length));
+    const phoneAndCodeDigest = Buffer.from(createHmac('sha256', config.apiKey).update(`${phone}:${code}`).digest('hex'));
+    return storedDigest.length === phoneAndCodeDigest.length && timingSafeEqual(storedDigest, phoneAndCodeDigest);
+  }
+  if (pinId.startsWith('sendar:')) {
+    const config = sendarSettings();
+    const storedDigest = Buffer.from(pinId.slice('sendar:'.length));
     const phoneAndCodeDigest = Buffer.from(createHmac('sha256', config.apiKey).update(`${phone}:${code}`).digest('hex'));
     return storedDigest.length === phoneAndCodeDigest.length && timingSafeEqual(storedDigest, phoneAndCodeDigest);
   }

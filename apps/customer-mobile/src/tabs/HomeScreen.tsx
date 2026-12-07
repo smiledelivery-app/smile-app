@@ -12,7 +12,7 @@ import { darkColors, lightColors } from '../theme/colors';
 
 type PopularProduct={product:Product;vendor:Vendor};
 type UserLocation={latitude:number;longitude:number};
-type Props={vendors:Vendor[];userLocation:UserLocation|null;popularProducts:PopularProduct[];popularLoading:boolean;popularError:string;loading:boolean;error:string;query:string;dark:boolean;customerName?:string;onQuery:(value:string)=>void;onSearch:(term?:string)=>void;onOpen:(vendor:Vendor)=>void;onRetry:()=>void};
+type Props={vendors:Vendor[];userLocation:UserLocation|null;popularProducts:PopularProduct[];popularLoading:boolean;popularError:string;loading:boolean;error:string;query:string;dark:boolean;customerName?:string;favoriteVendorIds:string[];onToggleFavorite:(vendorId:string)=>void;onQuery:(value:string)=>void;onSearch:(term?:string)=>void;onOpen:(vendor:Vendor)=>void;onRetry:()=>void};
 type HomeListRow=
   |{key:string;type:'hero'}
   |{key:string;type:'search'}
@@ -79,7 +79,7 @@ function travelText(vendor:Vendor,userLocation:UserLocation|null){
   return km===null?`${eta} · distance unavailable`:`${eta} · about ${km.toFixed(1)} km`;
 }
 
-export default function HomeScreen({vendors,userLocation,popularProducts,popularLoading,popularError,loading,error,query,dark,customerName,onQuery,onSearch,onOpen,onRetry}:Props){
+export default function HomeScreen({vendors,userLocation,popularProducts,popularLoading,popularError,loading,error,query,dark,customerName,favoriteVendorIds,onToggleFavorite,onQuery,onSearch,onOpen,onRetry}:Props){
   const c=customerPalette(dark?darkColors:lightColors);
   const s=styles(c);
   const {width:screenWidth}=useWindowDimensions();
@@ -98,6 +98,7 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
     {title:'Find a new\nfavourite.',body:'Browse the kitchens and stores around you.',art:'store'},
     {title:'Fresh picks,\njust for you.',body:'Discover something delicious from a kitchen nearby.',art:'delivery'},
   ] as const;
+  const heroCarouselSlides=[...heroSlides,heroSlides[0]];
 
   useEffect(()=>{
     const timer=setInterval(()=>{
@@ -148,7 +149,7 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
           decelerationRate="fast"
           onMomentumScrollEnd={event=>{const next=Math.min(heroSlides.length-1,Math.max(0,Math.round(event.nativeEvent.contentOffset.x/heroCardStride)));heroIndexRef.current=next;setHeroIndex(next);}}
         >
-          {heroSlides.map((slide,index)=><View key={slide.art} style={[s.greetingRow,{width:heroCardStride-10,marginRight:10},heroColorways[index]]}>
+          {heroCarouselSlides.map((slide,index)=><View key={`${slide.art}-${index}`} style={[s.greetingRow,{width:heroCardStride-10,marginRight:10},heroColorways[index%heroColorways.length]]}>
             <Text style={s.heroEyebrow}>{index===0?'WELCOME TO SMILE':index===1?'YOUR NEIGHBOURHOOD':'MADE FOR YOUR CRAVINGS'}</Text>
             <Text style={s.greeting}>{slide.title}</Text>
             <Text style={s.greetingPrompt}>{slide.body}</Text>
