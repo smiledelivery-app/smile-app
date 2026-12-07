@@ -22,6 +22,30 @@ export type PhoneVerificationResult = {
   providerResponse?: PhoneVerificationProviderResponse;
 };
 
+function resendSettings() {
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  const from = process.env.OTP_EMAIL_FROM?.trim();
+  const missing = [!apiKey && 'RESEND_API_KEY', !from && 'OTP_EMAIL_FROM'].filter(Boolean);
+  if (missing.length) throw new PhoneVerificationError(`Email verification is missing server configuration: ${missing.join(', ')}.`, 503);
+  return { apiKey: apiKey!, from: from! };
+}
+
+async function sendOtpEmail(email: string, code: string, fetcher: typeof fetch): Promise<void> {
+  const config = resendSettings();
+  let response: Response;
+  try {
+    response = await fetcher('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${config.apiKey}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ from: config.from, to: [email], subject: 'Your Smile verification code', text: `Your Smile verification code is ${code}. It expires in ${PHONE_VERIFICATION_EXPIRY_MINUTES} minutes.` }),
+      signal: AbortSignal.timeout(10_000),
+    });
+  } catch {
+    throw new PhoneVerificationError('Could not reach the email delivery service.');
+  }
+  if (!response.ok) throw new PhoneVerificationError(`Resend rejected the verification email (HTTP ${response.status}).`);
+}
+
 export class PhoneVerificationError extends Error {
   readonly status: number;
   readonly providerResponse?: PhoneVerificationProviderResponse;
@@ -75,7 +99,7 @@ function configuredTestCode(): string | undefined {
   return code;
 }
 
-async function sendWhatsAppVerification(phone: string, fetcher: typeof fetch = fetch): Promise<PhoneVerificationResult> {
+async function sendWhatsAppVerification(phone: string, fetcher: typeof fetch = fetch, email?: string): Promise<PhoneVerificationResult> {
   const config = whatsappSettings();
   const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
   let response: Response;
@@ -128,6 +152,7 @@ async function sendWhatsAppVerification(phone: string, fetcher: typeof fetch = f
     console.error(JSON.stringify({ event: 'infobip_whatsapp_message_rejected', statusGroup }));
     throw new PhoneVerificationError(`Infobip rejected the WhatsApp message (${statusGroup}). Check the Infobip message logs.`, 502, providerResponse);
   }
+  if (email) await sendOtpEmail(email, code, fetcher);
   console.info(JSON.stringify({ event: 'infobip_whatsapp_message_accepted', providerMessageId: providerMessage.messageId, statusGroup: statusGroup ?? null }));
   const digest = createHmac('sha256', config.apiKey).update(`${phone}:${code}`).digest('hex');
   return { pinId: `whatsapp:${digest}`, providerResponse };
@@ -146,9 +171,9 @@ async function infobipRequest(path: string, payload: Record<string, string>, fet
   return body ?? {};
 }
 
-export async function sendPhoneVerification(phone: string, channel: PhoneVerificationChannel, fetcher: typeof fetch = fetch): Promise<PhoneVerificationResult> {
+export async function sendPhoneVerification(phone: string, channel: PhoneVerificationChannel, fetcher: typeof fetch = fetch, email?: string): Promise<PhoneVerificationResult> {
   if (configuredTestCode()) return { pinId: 'test-code' };
-  if (channel === 'whatsapp') return sendWhatsAppVerification(phone, fetcher);
+  if (channel === 'whatsapp') return sendWhatsAppVerification(phone, fetcher, email);
   const config = infobipSettings();
   const response = await infobipRequest('/2fa/2/pin', {
     applicationId: config.applicationId, messageId: config.messageId, from: config.sender, to: phone.replace(/^\+/, ''),

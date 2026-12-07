@@ -10,8 +10,9 @@ export const customerPalette=(colors:AppColors)=>({
   primary:colors.green,
   balance:colors.isDark?'#0e4b50':colors.green,
   primarySoft:colors.mint,
+  heroArtBackground:colors.isDark?'#24535a':'#bdebf0',
   accent:colors.accent,
-  accentSoft:colors.isDark?'#392a20':'#fff5e3',
+  accentSoft:colors.isDark?'#1d393d':'#e5f1f1',
   warning:colors.isDark?'#e4b75f':'#926510',
   danger:colors.isDark?'#f0877a':'#a33d32',
 });

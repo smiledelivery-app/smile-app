@@ -7,6 +7,7 @@ import type { AppColors } from '../theme/colors';
 import type { Product, ProductAddon, Vendor } from '@makanza/mobile-core';
 import { distanceInKm } from '../utils/distance';
 import { customerPalette, customerRadius, customerSpace } from '../theme/customer';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 export type Choice={addon:ProductAddon;quantity:number};
 type Props={
@@ -97,6 +98,7 @@ export default function VendorMenuScreen({
   const c=dark?darkColors:lightColors;
   const p=customerPalette(c);
   const s=styles(c);
+  const insets=useSafeAreaInsets();
   const price=(product:Product)=>product.priceMinor+(product.addons??[]).filter(addon=>addon.available).reduce((sum,addon)=>sum+addon.priceMinor*(choices[addon.id]??0),0);
   const vendorCoordinates=vendor?.latitude==null||vendor.longitude==null?null:{latitude:vendor.latitude,longitude:vendor.longitude};
   const km=vendorCoordinates&&userLocation?distanceInKm(userLocation,vendorCoordinates):null;
@@ -115,7 +117,7 @@ export default function VendorMenuScreen({
       <View style={s.cover}>
         <SafeItemImage storeImage={vendor.image} style={s.coverImage} fallbackStyle={s.coverPlaceholder} iconColor={p.primary} iconSize={40}/>
         <View style={s.coverShade}/>
-        <View style={s.coverActions}>
+        <View style={[s.coverActions,{top:insets.top+8}]}>
           <Pressable accessibilityRole="button" accessibilityLabel="Back to nearby places" onPress={onBack} style={s.coverButton}><Ionicons name="chevron-back" size={22} color={p.primary}/></Pressable>
           <View style={s.coverActionGroup}>
             <Pressable accessibilityRole="button" accessibilityLabel={`Share ${vendor.name}`} onPress={shareVendor} style={s.coverButton}><Ionicons name="share-outline" size={19} color={p.primary}/></Pressable>
@@ -126,6 +128,7 @@ export default function VendorMenuScreen({
         </View>
       </View>
 
+      <View style={s.detailsSheet}>
         <View style={s.vendorIntro}>
           <View style={s.logoWrap}>
             <SafeItemImage storeImage={vendor.image} style={s.logoImage} fallbackStyle={s.logoPlaceholder} iconColor={p.primary} iconSize={28}/>
@@ -185,6 +188,7 @@ export default function VendorMenuScreen({
             {label:'Distance',value:distance},
           ].map(row=><View key={row.label} style={s.infoRow}><Text style={s.infoLabel}>{row.label}</Text><Text style={s.infoValue}>{row.value}</Text></View>)}
         </View>}
+      </View>
       </ScrollView>
 
       {cartCount>0&&onOpenCart&&<View style={s.bottomCartBar}>
@@ -232,9 +236,10 @@ const styles=(colors:AppColors)=>{
   const c=customerPalette(colors);
   return StyleSheet.create({
     screen:{flex:1,backgroundColor:c.canvas},screenDark:{backgroundColor:c.canvas},
-    cover:{height:238,position:'relative',backgroundColor:c.primary,overflow:'hidden'},coverImage:{...StyleSheet.absoluteFill},coverPlaceholder:{...StyleSheet.absoluteFill,alignItems:'center',justifyContent:'center',backgroundColor:c.primarySoft},coverShade:{...StyleSheet.absoluteFill,backgroundColor:'rgba(0,0,0,.12)'},coverActions:{position:'absolute',top:14,left:customerSpace.lg,right:customerSpace.lg,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},coverActionGroup:{flexDirection:'row',alignItems:'center',gap:10},coverButton:{width:40,height:40,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.pill,backgroundColor:'#ffffff',shadowColor:'#000',shadowOpacity:.12,shadowRadius:4,shadowOffset:{width:0,height:2},elevation:2},
+    cover:{height:238,position:'relative',backgroundColor:c.primary,overflow:'hidden'},coverImage:{...StyleSheet.absoluteFill},coverPlaceholder:{...StyleSheet.absoluteFill,alignItems:'center',justifyContent:'center',backgroundColor:c.primarySoft},coverShade:{...StyleSheet.absoluteFill,backgroundColor:'rgba(0,0,0,.12)'},coverActions:{position:'absolute',left:customerSpace.lg,right:customerSpace.lg,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},coverActionGroup:{flexDirection:'row',alignItems:'center',gap:10},coverButton:{width:40,height:40,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.pill,backgroundColor:'#ffffff',shadowColor:'#000',shadowOpacity:.12,shadowRadius:4,shadowOffset:{width:0,height:2},elevation:2},
+    detailsSheet:{marginTop:-38,borderTopLeftRadius:54,borderTopRightRadius:54,backgroundColor:c.canvas},
     scroll:{flex:1},page:{paddingBottom:customerSpace.xl},pageWithCart:{paddingBottom:112},
-    vendorIntro:{minHeight:112,flexDirection:'row',alignItems:'flex-start',paddingHorizontal:customerSpace.lg,marginTop:-29,zIndex:1},
+    vendorIntro:{minHeight:112,flexDirection:'row',alignItems:'flex-start',paddingHorizontal:customerSpace.lg,zIndex:1},
     logoWrap:{width:76,height:76,borderRadius:38,borderWidth:4,borderColor:c.surface,backgroundColor:c.surface,overflow:'hidden'},
     logoImage:{...StyleSheet.absoluteFill},logoPlaceholder:{width:68,height:68,alignItems:'center',justifyContent:'center',borderRadius:34,backgroundColor:c.primarySoft},
     vendorDetails:{flex:1,minWidth:0,paddingTop:34,paddingLeft:customerSpace.sm},

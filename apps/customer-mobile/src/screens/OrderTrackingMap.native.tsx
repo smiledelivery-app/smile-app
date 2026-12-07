@@ -56,14 +56,14 @@ const trackingMapHtml = `<!doctype html>
       html, body, #map { height: 100%; width: 100%; margin: 0; padding: 0; background: #e8ede8; }
       .leaflet-container { font-family: Arial, sans-serif; }
       .custom-pin { display: flex; align-items: center; justify-content: center; }
-      .pin-store { width: 34px; height: 34px; border-radius: 50%; background: #ffffff; border: 2.5px solid #228B22; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(0,0,0,0.3); }
+      .pin-store { width: 34px; height: 34px; border-radius: 50%; background: #ffffff; border: 2.5px solid #00666f; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(0,0,0,0.3); }
       .pin-customer { width: 34px; height: 34px; border-radius: 50%; background: #ffffff; border: 2.5px solid #e87c59; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(0,0,0,0.3); }
       .pin-rider-wrap { width: 46px; height: 46px; display: flex; align-items: center; justify-content: center; }
-      .pin-rider { width: 34px; height: 34px; border-radius: 50%; background: #228B22; border: 2px solid #ffffff; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(0,0,0,0.3); }
+      .pin-rider { width: 34px; height: 34px; border-radius: 50%; background: #00666f; border: 2px solid #ffffff; display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(0,0,0,0.3); }
       @keyframes pulse {
-        0% { box-shadow: 0 0 0 0 rgba(34, 139, 34, 0.65); }
-        70% { box-shadow: 0 0 0 13px rgba(34, 139, 34, 0); }
-        100% { box-shadow: 0 0 0 0 rgba(34, 139, 34, 0); }
+        0% { box-shadow: 0 0 0 0 rgba(0, 102, 111, 0.65); }
+        70% { box-shadow: 0 0 0 13px rgba(0, 102, 111, 0); }
+        100% { box-shadow: 0 0 0 0 rgba(0, 102, 111, 0); }
       }
       .pin-rider.pulsing {
         animation: pulse 1.8s infinite;
@@ -95,7 +95,7 @@ const trackingMapHtml = `<!doctype html>
         });
         tiles.addTo(map);
 
-        const storeSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#228B22" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/></svg>';
+        const storeSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#00666f" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/></svg>';
         const customerSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#e87c59" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/><circle cx="12" cy="10" r="3"/></svg>';
         const bikeSvg = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/></svg>';
 
@@ -136,7 +136,7 @@ const trackingMapHtml = `<!doctype html>
           }
           if (Array.isArray(data.routeCoordinates) && data.routeCoordinates.length > 1) {
             const routePoints = data.routeCoordinates.map(point => [point.latitude, point.longitude]);
-            routeLine = L.polyline(routePoints, { color: '#194c3a', weight: 5, opacity: 0.9 }).addTo(map);
+            routeLine = L.polyline(routePoints, { color: '#00666f', weight: 5, opacity: 0.9 }).addTo(map);
             points.push(...routePoints);
           }
 
@@ -287,10 +287,10 @@ function GoogleTrackingMap({
       showsCompass={false}
       toolbarEnabled={false}
     >
-      {vendor && <Marker coordinate={vendor} title={vendorName} pinColor="#228B22" />}
+      {vendor && <Marker coordinate={vendor} title={vendorName} pinColor="#00666f" />}
       {customer && <Marker coordinate={customer} title="Delivery address" pinColor="#e87c59" />}
-      {rider && <Marker coordinate={rider} title="Rider" pinColor="#194c3a" />}
-      {routeCoordinates.length > 1 && <Polyline coordinates={routeCoordinates} strokeWidth={5} strokeColor="#194c3a" />}
+      {rider && <Marker coordinate={rider} title="Rider" pinColor="#00666f" />}
+      {routeCoordinates.length > 1 && <Polyline coordinates={routeCoordinates} strokeWidth={5} strokeColor="#00666f" />}
     </MapView>
   );
 }

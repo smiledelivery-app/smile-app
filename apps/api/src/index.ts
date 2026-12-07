@@ -726,7 +726,7 @@ app.post('/api/v1/auth/register', async (req,res,next) => {
     const pending=await prisma.pendingPhoneSignup.create({data:{name:input.data.name,email:input.data.email,phone,passwordHash,channel:input.data.channel,expiresAt:new Date(Date.now()+PHONE_VERIFICATION_EXPIRY_MINUTES*60_000)}});
     let providerResponse: PhoneVerificationProviderResponse | undefined;
     try {
-      const sent = await sendPhoneVerification(phone, input.data.channel as PhoneVerificationChannel);
+      const sent = await sendPhoneVerification(phone, input.data.channel as PhoneVerificationChannel, fetch, input.data.channel === 'whatsapp' ? input.data.email : undefined);
       providerResponse = sent.providerResponse;
       await prisma.pendingPhoneSignup.update({where:{id:pending.id},data:{providerPinId:sent.pinId}});
     }
@@ -757,7 +757,7 @@ app.post('/api/v1/auth/register/resend',async(req,res)=>{
     const pending=await prisma.pendingPhoneSignup.findUnique({where:{phone}});
     if(!pending||pending.expiresAt.getTime()<=Date.now())return res.status(410).json({error:{code:'SIGNUP_EXPIRED',message:'This signup has expired. Start again to request a new code.'}});
     if(Date.now()-pending.lastSentAt.getTime()<60_000)return res.status(429).json({error:{code:'VERIFICATION_WAIT',message:'Wait one minute before requesting another verification code.'}});
-    const sent=await sendPhoneVerification(phone,pending.channel as PhoneVerificationChannel);
+    const sent=await sendPhoneVerification(phone,pending.channel as PhoneVerificationChannel,fetch,pending.channel==='whatsapp'?pending.email:undefined);
     await prisma.pendingPhoneSignup.update({where:{id:pending.id},data:{lastSentAt:new Date(),providerPinId:sent.pinId}});
     return res.json({data:{
       phone,
@@ -845,7 +845,7 @@ app.post('/api/v1/auth/login/otp/request',async(req,res,next)=>{
     if(existing&&existing.attempts<5&&existing.expiresAt>now&&now.getTime()-existing.lastSentAt.getTime()<60_000){
       return res.status(202).json({data:loginOtpAcknowledgement});
     }
-    const sent=await sendPhoneVerification(phone,'whatsapp');
+    const sent=await sendPhoneVerification(phone,'whatsapp',fetch,user.email ?? undefined);
     await prisma.pendingPhoneLogin.upsert({
       where:{userId:user.id},
       update:{phone,providerPinId:sent.pinId,attempts:0,expiresAt:new Date(now.getTime()+PHONE_VERIFICATION_EXPIRY_MINUTES*60_000),lastSentAt:now},

@@ -8,8 +8,8 @@
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
     "androidStatusBar": {
-      "barStyle": "dark-content",
-      "backgroundColor": "#ffffff",
+      "barStyle": "light-content",
+      "backgroundColor": "#00666f",
       "translucent": false
     },
     "newArchEnabled": true,
@@ -20,10 +20,10 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#228B22",
+          "backgroundColor": "#00666f",
           "dark": {
             "image": "./assets/splash-icon.png",
-            "backgroundColor": "#0A120E"
+            "backgroundColor": "#0A2E32"
           }
         }
       ],
@@ -52,7 +52,7 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "monochromeImage": "./assets/adaptive-icon-monochrome.png",
-        "backgroundColor": "#228B22"
+        "backgroundColor": "#00666f"
       }
     },
     "web": {

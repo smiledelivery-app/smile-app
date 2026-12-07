@@ -6,7 +6,8 @@ import { ActivityIndicator, FlatList, Image, Pressable, ScrollView, StyleSheet, 
 import { Ionicons } from '../components/AppIcon';
 import EmptyBasketIllustration from '../components/EmptyBasketIllustration';
 import DeliveryRiderIllustration from '../components/DeliveryRiderIllustration';
-import DeliveryPackageIllustration from '../components/DeliveryPackageIllustration';
+import DeliveryVanIllustration from '../components/DeliveryVanIllustration';
+import StorefrontIllustration from '../components/StorefrontIllustration';
 import type { Product, Vendor } from '@makanza/mobile-core';
 import { distanceInKm } from '../utils/distance';
 import { customerPalette, customerRadius, customerSpace } from '../theme/customer';
@@ -141,10 +142,10 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
         </View>
         <View accessibilityRole="image" accessibilityLabel={activeHero.art==='rider'?'Food delivery scooter':activeHero.art==='store'?'A local storefront':'A food truck delivering an order'} style={[s.heroArt,activeHero.art==='rider'?s.heroRiderArt:activeHero.art==='store'?s.heroStoreArt:s.heroDeliveryArt]}>
           {activeHero.art==='rider'
-            ?<DeliveryRiderIllustration primary={c.primary} size={120}/>
+            ?<DeliveryRiderIllustration primary={c.primary} size={140}/>
             :activeHero.art==='store'
-              ?<MaterialCommunityIcons name="storefront-outline" size={78} color={c.primary}/>
-              :<DeliveryPackageIllustration primary={c.primary} size={96}/>}
+              ?<StorefrontIllustration primary={c.primary} soft={c.primarySoft} accent={c.accent} size={120}/>
+              :<DeliveryVanIllustration primary={c.primary} soft={c.primarySoft} accent={c.accent} size={122}/>}
           {activeHero.art==='delivery'&&<View style={s.heroArtBadge}><Ionicons name="checkmark" size={11} color="#ffffff"/></View>}
         </View>
       </View>;
@@ -241,17 +242,17 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
 const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   listView:{flex:1,backgroundColor:c.canvas},
   list:{paddingBottom:customerSpace.lg,backgroundColor:c.canvas},
-  greetingRow:{minHeight:118,flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:customerSpace.lg,paddingTop:0,paddingBottom:customerSpace.xs},
+  greetingRow:{minHeight:150,flexDirection:'row',alignItems:'center',justifyContent:'space-between',padding:customerSpace.md,marginHorizontal:customerSpace.lg,marginTop:customerSpace.xs,marginBottom:customerSpace.sm,borderRadius:customerRadius.xl,backgroundColor:c.primarySoft},
   greetingCopy:{flex:1,minWidth:0,paddingRight:customerSpace.sm},
   greeting:{fontSize:23,lineHeight:28,fontWeight:'900',letterSpacing:-.6,color:c.ink},
   greetingPrompt:{fontSize:12,lineHeight:18,color:c.ink,marginTop:7},
   heroPagination:{flexDirection:'row',alignItems:'center',gap:5,marginTop:8},
   heroDot:{width:5,height:5,borderRadius:3,backgroundColor:'#cadcdd'},
   heroDotActive:{width:15,backgroundColor:c.primary},
-  heroArt:{alignItems:'center',justifyContent:'center'},
-  heroRiderArt:{width:132,height:110},
-  heroStoreArt:{width:112,height:102},
-  heroDeliveryArt:{width:112,height:102},
+  heroArt:{alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:c.border,borderRadius:customerRadius.lg,backgroundColor:c.heroArtBackground,shadowColor:c.primary,shadowOpacity:.08,shadowRadius:8,shadowOffset:{width:0,height:4},elevation:2},
+  heroRiderArt:{width:148,height:124},
+  heroStoreArt:{width:136,height:124},
+  heroDeliveryArt:{width:136,height:124},
   heroArtBadge:{position:'absolute',right:-4,top:2,width:23,height:23,alignItems:'center',justifyContent:'center',borderRadius:12,backgroundColor:c.surface,borderWidth:1,borderColor:c.border},
   searchStickyWrapper:{paddingTop:customerSpace.xs,paddingBottom:customerSpace.sm,backgroundColor:c.canvas},
   searchRow:{minHeight:48,flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,marginHorizontal:customerSpace.lg,borderRadius:customerRadius.pill,backgroundColor:'#f1f1f1'},
