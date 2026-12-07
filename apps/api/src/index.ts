@@ -811,7 +811,8 @@ app.post('/api/v1/auth/login', async (req,res,next) => {
   try {
     const user = await findLoginUser(identifier);
     if(!user || !await verifyPassword(input.data.password,user.passwordHash)) return res.status(401).json({error:{code:'INVALID_CREDENTIALS',message:'Email or phone number and password are incorrect.'}});
-    const requestedRole=input.data.role==='ADMIN'?user.roles.find(isAdminRole):input.data.role??Role.CUSTOMER;
+    const requestedRole=input.data.role==='ADMIN'?user.roles.find(isAdminRole)??null:input.data.role??Role.CUSTOMER;
+    if(!requestedRole)return res.status(403).json({error:{code:'ROLE_ACCESS_DENIED',message:'This account does not have access to the selected role.'}});
     if(!canSelectRole(user.roles,requestedRole))return res.status(403).json({error:{code:'ROLE_ACCESS_DENIED',message:'This account does not have access to the selected role.'}});
     const demoAccess=canAccessDemoFeatures(user.email,user.isDemo,process.env.NODE_ENV);
     const seededDemoAccount=user.email?.toLowerCase()==='smile@gmail.com'||user.email?.endsWith('.demo@makanza.example');
