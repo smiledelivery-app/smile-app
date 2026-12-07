@@ -13,6 +13,8 @@ type Props = {
   error: string;
   busy: boolean;
   passwordMode: boolean;
+  channel: 'sms' | 'whatsapp';
+  onChannel: (channel: 'sms' | 'whatsapp') => void;
   onIdentifier: (value: string) => void;
   onPassword: (value: string) => void;
   onRequestCode: () => void;
@@ -34,7 +36,7 @@ export default function LoginScreen(p: Props) {
       <Text style={[t.body, p.dark && t.mutedDark]}>
         {p.passwordMode
           ? 'Sign in with the password you set up for your account.'
-          : 'Enter your email or phone number and we’ll send a sign-in code to your WhatsApp.'}
+          : `Enter your email or phone number and we’ll send a sign-in code by ${p.channel === 'sms' ? 'SMS' : 'WhatsApp'} and email.`}
       </Text>
 
       <FormField
@@ -60,10 +62,12 @@ export default function LoginScreen(p: Props) {
         />
       )}
 
+      {!p.passwordMode && <View style={s.channels}>{(['sms','whatsapp'] as const).map(channel=><Pressable key={channel} accessibilityRole="radio" accessibilityState={{checked:p.channel===channel}} onPress={()=>p.onChannel(channel)} style={[s.channel,p.channel===channel&&s.channelSelected]}><Ionicons name={channel==='sms'?'chatbubble-outline':'logo-whatsapp'} size={17} color={p.channel===channel?'#00666f':p.dark?'#b5bcb3':'#4f5451'}/><Text style={[t.link,p.dark&&t.textDark]}>{channel==='sms'?'SMS':'WhatsApp'}</Text></Pressable>)}</View>}
+
       {p.error ? <Text accessibilityRole="alert" style={t.error}>{p.error}</Text> : null}
 
       <Button
-        title={p.busy ? (p.passwordMode ? 'Signing in…' : 'Sending code…') : p.passwordMode ? 'Sign in with password' : 'Send WhatsApp code'}
+        title={p.busy ? (p.passwordMode ? 'Signing in…' : 'Sending code…') : p.passwordMode ? 'Sign in with password' : `Send ${p.channel==='sms'?'SMS':'WhatsApp'} code`}
         colors={colors}
         loading={p.busy}
         onPress={p.passwordMode ? p.onPasswordLogin : p.onRequestCode}
@@ -73,7 +77,7 @@ export default function LoginScreen(p: Props) {
       {!p.passwordMode ? (
         <Pressable accessibilityRole="button" onPress={p.onUsePassword} style={s.alternative}>
           <Ionicons name="lock-closed-outline" size={16} color={p.dark ? '#80cbd1' : '#00666f'} />
-          <Text style={[t.link, p.dark && t.textDark]}>Can’t access WhatsApp? Sign in with password</Text>
+          <Text style={[t.link, p.dark && t.textDark]}>Use password instead</Text>
         </Pressable>
       ) : (
         <View style={s.passwordLinks}>
@@ -98,4 +102,7 @@ const s = StyleSheet.create({
   alternative: { minHeight: 46, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 5, marginTop: 7 },
   passwordLinks: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 2 },
   signup: { alignItems: 'center', marginTop: 8 },
+  channels:{flexDirection:'row',gap:8,marginTop:12},
+  channel:{flex:1,minHeight:44,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:7,borderWidth:1,borderColor:'#eaeae7',borderRadius:10},
+  channelSelected:{borderColor:'#00666f',backgroundColor:'#e5f1f1'},
 });

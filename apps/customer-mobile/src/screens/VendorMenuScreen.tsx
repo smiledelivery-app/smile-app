@@ -202,9 +202,9 @@ export default function VendorMenuScreen({
       </Pressable>
       </View>}
       <Modal visible={!!selected} transparent animationType="slide" onRequestClose={()=>setSelected(null)}>
-        <View style={[s.modalOverlay,{paddingBottom:insets.bottom+72}]}>
+        <View style={s.modalOverlay}>
           <Pressable accessibilityRole="button" accessibilityLabel="Close item options" style={s.modalBackdrop} onPress={()=>setSelected(null)}/>
-          {selected&&<View style={s.modalSheet}>
+          {selected&&<View style={[s.modalSheet,{paddingBottom:Math.max(insets.bottom+48,48)}]}>
             <View style={s.modalHeader}>
               <View style={s.modalCopy}><Text style={s.modalTitle}>{selected.name}</Text><Text style={s.modalSubtitle}>Choose extras · priced per piece</Text></View>
               <Pressable accessibilityRole="button" accessibilityLabel="Close item options" onPress={()=>setSelected(null)} style={s.modalClose}><Ionicons name="close" size={19} color={p.ink}/></Pressable>

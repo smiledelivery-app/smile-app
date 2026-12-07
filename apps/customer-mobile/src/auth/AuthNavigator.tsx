@@ -16,7 +16,7 @@ type Props = {
   loginError: string;
   signupError: string;
   onLogin: (identifier: string, password: string) => void;
-  onRequestLoginOtp: (identifier: string) => Promise<boolean>;
+  onRequestLoginOtp: (identifier: string, channel: Channel) => Promise<boolean>;
   onVerifyLoginOtp: (identifier: string, code: string) => Promise<boolean>;
   onSignup: (name: string, email: string, phone: string, password: string, channel: Channel) => Promise<string | null>;
   onVerifyPhone: (phone: string, code: string) => void;
@@ -63,7 +63,7 @@ export default function AuthNavigator({
   const beginLoginOtp = async () => {
     const identifier = email.trim();
     if (!identifier) return;
-    if (await onRequestLoginOtp(identifier)) {
+    if (await onRequestLoginOtp(identifier, channel)) {
       setLoginCode('');
       setRoute('login-otp');
     }
@@ -118,12 +118,13 @@ export default function AuthNavigator({
       <LoginOtpScreen
         dark={dark}
         identifier={email}
+        channel={channel}
         code={loginCode}
         error={loginError}
         busy={busy}
         onCode={setLoginCode}
         onVerify={() => void onVerifyLoginOtp(email.trim(), loginCode)}
-        onResend={() => void onRequestLoginOtp(email.trim())}
+        onResend={() => void onRequestLoginOtp(email.trim(), channel)}
         onBack={() => setRoute('login')}
         onTheme={onTheme}
       />
@@ -187,6 +188,8 @@ export default function AuthNavigator({
       error={loginError}
       busy={busy}
       passwordMode={passwordMode}
+      channel={channel}
+      onChannel={setChannel}
       onIdentifier={setEmail}
       onPassword={setPassword}
       onRequestCode={() => void beginLoginOtp()}

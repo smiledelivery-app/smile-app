@@ -95,7 +95,7 @@ function sendarSettings() {
 
 type SendarResponse = { status?: boolean; data?: Array<{ message_id?: string; status?: string }> };
 
-async function sendSendarSmsVerification(phone: string, fetcher: typeof fetch): Promise<PhoneVerificationResult> {
+async function sendSendarSmsVerification(phone: string, fetcher: typeof fetch, email?: string): Promise<PhoneVerificationResult> {
   const config = sendarSettings();
   const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
   let response: Response;
@@ -119,6 +119,7 @@ async function sendSendarSmsVerification(phone: string, fetcher: typeof fetch): 
     console.error(JSON.stringify({ event: 'sendar_sms_send_rejected', status: response.status }));
     throw new PhoneVerificationError(`Sendar rejected the verification SMS (HTTP ${response.status}).`, 502, { httpStatus: response.status });
   }
+  if (email) await sendOtpEmail(email, code, fetcher);
   const messageId = body.data?.[0]?.message_id;
   console.info(JSON.stringify({ event: 'sendar_sms_message_accepted', providerMessageId: messageId ?? null }));
   const digest = createHmac('sha256', config.apiKey).update(`${phone}:${code}`).digest('hex');
@@ -219,7 +220,7 @@ async function infobipRequest(path: string, payload: Record<string, string>, fet
 export async function sendPhoneVerification(phone: string, channel: PhoneVerificationChannel, fetcher: typeof fetch = fetch, email?: string): Promise<PhoneVerificationResult> {
   if (configuredTestCode()) return { pinId: 'test-code' };
   if (channel === 'whatsapp') return sendWhatsAppVerification(phone, fetcher, email);
-  if ((process.env.SMS_PROVIDER?.trim().toLowerCase() || 'infobip') === 'sendar') return sendSendarSmsVerification(phone, fetcher);
+  if ((process.env.SMS_PROVIDER?.trim().toLowerCase() || 'infobip') === 'sendar') return sendSendarSmsVerification(phone, fetcher, email);
   if (process.env.SMS_PROVIDER && process.env.SMS_PROVIDER.trim().toLowerCase() !== 'infobip') throw new PhoneVerificationError('SMS_PROVIDER must be either sendar or infobip.', 503);
   const config = infobipSettings();
   const response = await infobipRequest('/2fa/2/pin', {

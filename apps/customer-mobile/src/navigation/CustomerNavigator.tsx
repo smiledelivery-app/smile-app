@@ -318,10 +318,10 @@ export default function App(){
   },[cartVisible,token,cart,selectedAddress]);
   const saveAuthenticatedSession=async(result:Session)=>{if(!result.user.roles.includes('CUSTOMER'))throw new Error('This account does not have customer access.');await SecureStore.setItemAsync('makanza-session',JSON.stringify(result));setSession(result);setPassword('');setNotice('You are signed in.');};
   const signIn=async(identifier:string,passwordValue:string)=>{setBusy(true);setError('');try{const result=await api.post<Session>('/auth/login',{identifier,password:passwordValue});await saveAuthenticatedSession(result);}catch(e){setError(e instanceof Error?e.message:'Could not sign in.');}finally{setBusy(false);}};
-  const requestLoginOtp=async(identifier:string):Promise<boolean>=>{
+  const requestLoginOtp=async(identifier:string,channel:'sms'|'whatsapp'):Promise<boolean>=>{
     setBusy(true);setError('');
-    try{await api.post<{message:string}>('/auth/login/otp/request',{identifier});return true;}
-    catch(e){setError(e instanceof Error?e.message:'Could not request a WhatsApp sign-in code.');return false;}
+    try{await api.post<{message:string}>('/auth/login/otp/request',{identifier,channel});return true;}
+    catch(e){setError(e instanceof Error?e.message:'Could not request a sign-in code.');return false;}
     finally{setBusy(false);}
   };
   const verifyLoginOtp=async(identifier:string,code:string):Promise<boolean>=>{
@@ -512,7 +512,7 @@ export default function App(){
       </Pressable>
     </View>
   </View>}
-    {screen==='home'&&<HomeScreen vendors={vendors} userLocation={homeLocation} popularProducts={popularProducts} popularLoading={popularLoading} popularError={popularError} loading={loading} error={error} query={query} dark={isDark} customerName={profileSession.user.name==='Guest'?undefined:profileSession.user.name.split(/\s+/)[0]} onQuery={setQuery} onSearch={(term)=>{const searchTerm=term??query;recordRecentSearch(searchTerm);setScreen('search');void loadVendors(searchTerm);}} onOpen={openVendor} onRetry={()=>void loadVendors(query)}/>}
+    {screen==='home'&&<HomeScreen vendors={vendors} userLocation={homeLocation} popularProducts={popularProducts} popularLoading={popularLoading} popularError={popularError} loading={loading} error={error} query={query} dark={isDark} customerName={profileSession.user.name==='Guest'?undefined:profileSession.user.name.split(/\s+/)[0]} favoriteVendorIds={favoriteVendorIds} onToggleFavorite={toggleFavorite} onQuery={setQuery} onSearch={(term)=>{const searchTerm=term??query;recordRecentSearch(searchTerm);setScreen('search');void loadVendors(searchTerm);}} onOpen={openVendor} onRetry={()=>void loadVendors(query)}/>}
     {screen==='search'&&<SearchScreen query={query} recentSearches={recentSearches} vendors={vendors} loading={loading&&vendors.length===0} error={error} dark={isDark} onQuery={setQuery} onSearch={(term)=>{const searchTerm=term??query;setQuery(searchTerm);recordRecentSearch(searchTerm);void loadVendors(searchTerm);}} onBack={goBack} onRecentSearch={term=>{setQuery(term);recordRecentSearch(term);void loadVendors(term);}} onClearRecent={clearRecentSearches} onOpen={openVendor} onRetry={()=>void loadVendors(query)}/> }
     {screen==='wallet'&&<WalletScreen token={token??null} demoMode={mobileEnv.demoMode} colors={colors} onBack={goBack} onSignIn={()=>setScreen('profile')} onHistory={()=>setScreen('wallet-activity')}/>}
     {screen==='menu'&&<VendorMenuScreen vendor={activeVendor} products={products} loading={loading&&products.length===0} error={error} dark={isDark} userLocation={homeLocation} favoriteVendor={!!activeVendor&&favoriteVendorIds.includes(activeVendor.id)} favoriteProductIds={favoriteProducts.filter(item=>item.vendor.id===activeVendor?.id).map(item=>item.id)} initialProductId={menuInitialProductId} cartCount={cart.reduce((n,l)=>n+l.quantity,0)} cartTotalMinor={subtotal} onOpenCart={()=>setCartVisible(true)} onBack={goBack} onRetry={()=>activeVendor&&setActiveVendor({...activeVendor})} onAdd={add} onToggleVendorFavorite={()=>activeVendor&&toggleFavorite(activeVendor.id)} onToggleProductFavorite={product=>activeVendor&&toggleProductFavorite(product,activeVendor)}/>}

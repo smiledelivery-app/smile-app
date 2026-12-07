@@ -253,7 +253,6 @@ const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   heroCarousel:{marginHorizontal:customerSpace.lg,marginTop:customerSpace.xs,marginBottom:customerSpace.sm},
   greetingRow:{height:128,flexDirection:'column',alignItems:'flex-start',justifyContent:'center',paddingHorizontal:20,paddingVertical:14,marginTop:0,marginBottom:0,borderRadius:customerRadius.lg,overflow:'hidden'},
   heroEyebrow:{fontSize:9,lineHeight:13,fontWeight:'900',letterSpacing:1.35,color:'rgba(255,255,255,.82)',marginBottom:9},
-  greetingCopy:{flex:1,minWidth:0,paddingRight:customerSpace.sm},
   greetingCopy:{flex:1,minWidth:0,paddingRight:customerSpace.sm,justifyContent:'center'},
   greeting:{fontSize:25,lineHeight:29,fontWeight:'900',letterSpacing:-.85,color:'#ffffff'},
   greetingPrompt:{fontSize:13,lineHeight:19,fontWeight:'600',letterSpacing:.05,color:'#ffffff',marginTop:9,opacity:.96},

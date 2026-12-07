@@ -726,7 +726,7 @@ app.post('/api/v1/auth/register', async (req,res,next) => {
     const pending=await prisma.pendingPhoneSignup.create({data:{name:input.data.name,email:input.data.email,phone,passwordHash,channel:input.data.channel,expiresAt:new Date(Date.now()+PHONE_VERIFICATION_EXPIRY_MINUTES*60_000)}});
     let providerResponse: PhoneVerificationProviderResponse | undefined;
     try {
-      const sent = await sendPhoneVerification(phone, input.data.channel as PhoneVerificationChannel, fetch, input.data.channel === 'whatsapp' ? input.data.email : undefined);
+      const sent = await sendPhoneVerification(phone, input.data.channel as PhoneVerificationChannel, fetch, input.data.email);
       providerResponse = sent.providerResponse;
       await prisma.pendingPhoneSignup.update({where:{id:pending.id},data:{providerPinId:sent.pinId}});
     }
@@ -757,7 +757,7 @@ app.post('/api/v1/auth/register/resend',async(req,res)=>{
     const pending=await prisma.pendingPhoneSignup.findUnique({where:{phone}});
     if(!pending||pending.expiresAt.getTime()<=Date.now())return res.status(410).json({error:{code:'SIGNUP_EXPIRED',message:'This signup has expired. Start again to request a new code.'}});
     if(Date.now()-pending.lastSentAt.getTime()<60_000)return res.status(429).json({error:{code:'VERIFICATION_WAIT',message:'Wait one minute before requesting another verification code.'}});
-    const sent=await sendPhoneVerification(phone,pending.channel as PhoneVerificationChannel,fetch,pending.channel==='whatsapp'?pending.email:undefined);
+    const sent=await sendPhoneVerification(phone,pending.channel as PhoneVerificationChannel,fetch,pending.email);
     await prisma.pendingPhoneSignup.update({where:{id:pending.id},data:{lastSentAt:new Date(),providerPinId:sent.pinId}});
     return res.json({data:{
       phone,
@@ -824,18 +824,18 @@ app.post('/api/v1/auth/login', async (req,res,next) => {
 });
 
 const loginOtpAcknowledgement = {
-  message: 'If your account is set up for WhatsApp sign-in, a code has been sent to its phone number.',
+  message: 'If an account matches those details, a sign-in code has been sent by your selected method and to its email address.',
 };
 
 app.post('/api/v1/auth/login/otp/request',async(req,res,next)=>{
-  const input=z.object({identifier:loginIdentifierInput}).safeParse(req.body);
+  const input=z.object({identifier:loginIdentifierInput,channel:z.enum(['sms','whatsapp']).default('whatsapp')}).safeParse(req.body);
   if(!input.success)return res.status(400).json({error:{code:'INVALID_INPUT',message:'Enter your email address or phone number.'}});
   const identifier=parseLoginIdentifier(input.data.identifier);
   if(!identifier)return res.status(400).json({error:{code:'INVALID_INPUT',message:'Enter a valid email address or phone number.'}});
   try{
     await prisma.pendingPhoneLogin.deleteMany({where:{expiresAt:{lt:new Date()}}});
     const user=await findLoginUser(identifier);
-    if(!user||!user.roles.includes(Role.CUSTOMER)||!user.phone)return res.status(202).json({data:loginOtpAcknowledgement});
+    if(!user||!user.phone)return res.status(202).json({data:loginOtpAcknowledgement});
     const demoAccess=canAccessDemoFeatures(user.email,user.isDemo,process.env.NODE_ENV);
     const seededDemoAccount=user.email?.toLowerCase()==='smile@gmail.com'||user.email?.endsWith('.demo@makanza.example');
     if(user.isDemo&&seededDemoAccount&&!demoAccess)return res.status(202).json({data:loginOtpAcknowledgement});
@@ -846,7 +846,7 @@ app.post('/api/v1/auth/login/otp/request',async(req,res,next)=>{
     if(existing&&existing.attempts<5&&existing.expiresAt>now&&now.getTime()-existing.lastSentAt.getTime()<60_000){
       return res.status(202).json({data:loginOtpAcknowledgement});
     }
-    const sent=await sendPhoneVerification(phone,'whatsapp',fetch,user.email ?? undefined);
+    const sent=await sendPhoneVerification(phone,input.data.channel,fetch,user.email ?? undefined);
     await prisma.pendingPhoneLogin.upsert({
       where:{userId:user.id},
       update:{phone,providerPinId:sent.pinId,attempts:0,expiresAt:new Date(now.getTime()+PHONE_VERIFICATION_EXPIRY_MINUTES*60_000),lastSentAt:now},
@@ -854,7 +854,7 @@ app.post('/api/v1/auth/login/otp/request',async(req,res,next)=>{
     });
     return res.status(202).json({data:loginOtpAcknowledgement});
   }catch(error){
-    if(error instanceof PhoneVerificationError)return res.status(error.status).json({error:{code:'WHATSAPP_SIGN_IN_UNAVAILABLE',message:error.message}});
+    if(error instanceof PhoneVerificationError)return res.status(error.status).json({error:{code:'OTP_SIGN_IN_UNAVAILABLE',message:error.message}});
     return next(error);
   }
 });
@@ -866,7 +866,7 @@ app.post('/api/v1/auth/login/otp/verify',async(req,res,next)=>{
   if(!identifier)return res.status(400).json({error:{code:'INVALID_INPUT',message:'Enter a valid email address or phone number.'}});
   try{
     const user=await findLoginUser(identifier);
-    if(!user||!user.roles.includes(Role.CUSTOMER)||!user.phone)return res.status(401).json({error:{code:'INVALID_LOGIN_CODE',message:'That code is incorrect or expired. Request a new code or use password sign-in.'}});
+    if(!user||!user.phone)return res.status(401).json({error:{code:'INVALID_LOGIN_CODE',message:'That code is incorrect or expired. Request a new code or use password sign-in.'}});
     const demoAccess=canAccessDemoFeatures(user.email,user.isDemo,process.env.NODE_ENV);
     const seededDemoAccount=user.email?.toLowerCase()==='smile@gmail.com'||user.email?.endsWith('.demo@makanza.example');
     if(user.isDemo&&seededDemoAccount&&!demoAccess)return res.status(401).json({error:{code:'INVALID_LOGIN_CODE',message:'That code is incorrect or expired. Request a new code or use password sign-in.'}});
@@ -877,12 +877,12 @@ app.post('/api/v1/auth/login/otp/verify',async(req,res,next)=>{
       if(challenge&&challenge.expiresAt<=now)await prisma.pendingPhoneLogin.deleteMany({where:{id:challenge.id}});
       return res.status(401).json({error:{code:'INVALID_LOGIN_CODE',message:'That code is incorrect or expired. Request a new code or use password sign-in.'}});
     }
-    if(challenge.attempts>=5)return res.status(429).json({error:{code:'LOGIN_CODE_ATTEMPTS_EXCEEDED',message:'Too many incorrect codes. Request a new WhatsApp code.'}});
+    if(challenge.attempts>=5)return res.status(429).json({error:{code:'LOGIN_CODE_ATTEMPTS_EXCEEDED',message:'Too many incorrect codes. Request a new sign-in code.'}});
     const attempt=await prisma.pendingPhoneLogin.updateMany({
       where:{id:challenge.id,providerPinId:challenge.providerPinId,attempts:{lt:5},expiresAt:{gt:now}},
       data:{attempts:{increment:1}},
     });
-    if(!attempt.count)return res.status(429).json({error:{code:'LOGIN_CODE_ATTEMPTS_EXCEEDED',message:'Too many incorrect codes. Request a new WhatsApp code.'}});
+    if(!attempt.count)return res.status(429).json({error:{code:'LOGIN_CODE_ATTEMPTS_EXCEEDED',message:'Too many incorrect codes. Request a new sign-in code.'}});
     if(!await checkPhoneVerification(challenge.providerPinId,phone,input.data.code)){
       return res.status(401).json({error:{code:'INVALID_LOGIN_CODE',message:'That code is incorrect or expired. Request a new code or use password sign-in.'}});
     }
@@ -902,7 +902,7 @@ app.post('/api/v1/auth/login/otp/verify',async(req,res,next)=>{
     if(error instanceof Error&&(error.message==='LOGIN_CHALLENGE_USED'||error.message==='LOGIN_CHALLENGE_STALE')){
       return res.status(401).json({error:{code:'INVALID_LOGIN_CODE',message:'That code is incorrect or expired. Request a new code or use password sign-in.'}});
     }
-    if(error instanceof PhoneVerificationError)return res.status(error.status).json({error:{code:'WHATSAPP_SIGN_IN_UNAVAILABLE',message:error.message}});
+    if(error instanceof PhoneVerificationError)return res.status(error.status).json({error:{code:'OTP_SIGN_IN_UNAVAILABLE',message:error.message}});
     return next(error);
   }
 });

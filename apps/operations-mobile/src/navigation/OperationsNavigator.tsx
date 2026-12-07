@@ -228,6 +228,24 @@ export default function App(){
     finally{setBusy('');}
   };
 
+  const requestLoginOtp=async(channel:'sms'|'whatsapp'):Promise<boolean>=>{
+    setBusy('login-otp');setError('');
+    try{await api.post('/auth/login/otp/request',{identifier:email.trim(),channel});setNotice(`Sign-in code sent by ${channel==='sms'?'SMS':'WhatsApp'} and email.`);return true;}
+    catch(e){setError(e instanceof Error?e.message:'Could not request a sign-in code.');return false;}
+    finally{setBusy('');}
+  };
+
+  const verifyLoginOtp=async(code:string)=>{
+    setBusy('login-otp');setError('');
+    try{
+      if(!selectedRole)throw new Error('Choose vendor or rider before signing in.');
+      const result=await api.post<Session>('/auth/login/otp/verify',{identifier:email.trim(),code});
+      api.setActiveRole(selectedRole);await writeStorage('makanza-ops-session',JSON.stringify(result));setSession(result);setRole(selectedRole);setPassword('');
+      if(!result.user.roles.includes(selectedRole))setNotice(`You are signed in. Complete the ${selectedRole==='VENDOR'?'vendor':'rider'} application to request access.`);
+    }catch(e){setError(e instanceof Error?e.message:'Could not verify your sign-in code.');}
+    finally{setBusy('');}
+  };
+
   const beginSignup=async(name:string,emailValue:string,phone:string,passwordValue:string,channel:'sms'|'whatsapp')=>{
     if(!selectedRole)return null;setBusy('signup');setError('');
     try{
@@ -379,7 +397,7 @@ export default function App(){
   if(!hasOnboarded)return <OnboardingScreen dark={isDark} onTheme={toggleTheme} onComplete={()=>void finishOnboarding()} onSelectRole={next=>void finishOnboarding(next)}/>;
   if(!session&&!selectedRole)return <RoleChoiceScreen dark={isDark} onTheme={toggleTheme} onSelectRole={switchRole}/>;
   if(session&&role===null)return <RoleChoiceScreen dark={isDark} signedIn onTheme={toggleTheme} onSelectRole={selectSessionWorkspace}/>;
-  if(!session&&selectedRole)return <SignInScreen role={selectedRole} dark={isDark} email={email} password={password} busy={busy} error={error} onEmail={setEmail} onPassword={setPassword} onLogin={()=>void signIn()} onSignup={beginSignup} onVerify={(phone,code)=>void verifySignup(phone,code)} onResend={resendSignup} onChangeRole={changeRole} onTheme={toggleTheme}/>;
+  if(!session&&selectedRole)return <SignInScreen role={selectedRole} dark={isDark} email={email} password={password} busy={busy} error={error} onEmail={setEmail} onPassword={setPassword} onLogin={()=>void signIn()} onRequestLoginOtp={requestLoginOtp} onVerifyLoginOtp={verifyLoginOtp} onSignup={beginSignup} onVerify={(phone,code)=>void verifySignup(phone,code)} onResend={resendSignup} onChangeRole={changeRole} onTheme={toggleTheme}/>;
   return <SafeAreaView style={s.safe}>
     <StatusBar barStyle={isDark?'light-content':'dark-content'} backgroundColor={c.paper} translucent={false}/>
     {role==='VENDOR'&&vendorOnIndex?<VendorStickyHeader storeName={vendorStoreName} unreadCount={notificationInbox.unreadCount} isDark={isDark} colors={c} onNotifications={()=>{setVendorNotificationsOpen(true);if(token)void loadNotifications(token);}} onToggleTheme={toggleTheme}/>:role!=='RIDER'&&role!=='VENDOR'&&<View style={s.header}>
