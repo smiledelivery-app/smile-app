@@ -1,13 +1,10 @@
 import { AppTextInput as TextInput } from '@makanza/mobile-ui';
 import { AppText as Text } from '@makanza/mobile-ui';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, FlatList, Image, Pressable, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native';
 import { Ionicons } from '../components/AppIcon';
 import EmptyBasketIllustration from '../components/EmptyBasketIllustration';
-import DeliveryRiderIllustration from '../components/DeliveryRiderIllustration';
-import DeliveryVanIllustration from '../components/DeliveryVanIllustration';
-import StorefrontIllustration from '../components/StorefrontIllustration';
 import type { Product, Vendor } from '@makanza/mobile-core';
 import { distanceInKm } from '../utils/distance';
 import { customerPalette, customerRadius, customerSpace } from '../theme/customer';
@@ -87,6 +84,10 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
   const s=styles(c);
   const {width:screenWidth}=useWindowDimensions();
   const featuredVendorWidth=Math.min(190,(screenWidth-customerSpace.lg*2-11)/2);
+  const heroCardWidth=screenWidth-customerSpace.lg*2;
+  const heroCardStride=heroCardWidth-20;
+  const heroCarouselRef=useRef<ScrollView>(null);
+  const heroIndexRef=useRef(0);
   const [selectedCategory,setSelectedCategory]=useState<Category['name']|''>('');
   const [heroIndex,setHeroIndex]=useState(0);
   const featuredVendors=vendors.filter(vendor=>!vendor.demo||vendor.cuisine.toLowerCase().includes('restaurant')).slice(0,6);
@@ -95,14 +96,18 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
   const heroSlides=[
     {title:customerName?`${greeting},\n${customerName} 👋`:greeting,body:'What would you like to get today?',art:'rider'},
     {title:'Find a new\nfavourite.',body:'Browse the kitchens and stores around you.',art:'store'},
-    {title:'Good things,\non their way.',body:'Order nearby and follow every step to your door.',art:'delivery'},
+    {title:'Fresh picks,\njust for you.',body:'Discover something delicious from a kitchen nearby.',art:'delivery'},
   ] as const;
-  const activeHero=heroSlides[heroIndex];
 
   useEffect(()=>{
-    const timer=setInterval(()=>setHeroIndex(current=>(current+1)%3),4000);
+    const timer=setInterval(()=>{
+      const next=(heroIndexRef.current+1)%heroSlides.length;
+      heroIndexRef.current=next;
+      setHeroIndex(next);
+      heroCarouselRef.current?.scrollTo({x:next*heroCardStride,animated:true});
+    },5000);
     return()=>clearInterval(timer);
-  },[]);
+  },[heroCardWidth,heroSlides.length]);
 
   const search=()=>onSearch(query);
   const selectCategory=(category:Category)=>{
@@ -132,22 +137,24 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
     onRefresh={onRetry}
     stickyHeaderIndices={[1]}
     renderItem={({item})=>{
-      if(item.type==='hero')return <View style={s.greetingRow}>
-        <View style={s.greetingCopy}>
-          <Text style={s.greeting}>{activeHero.title}</Text>
-          <Text style={s.greetingPrompt}>{activeHero.body}</Text>
-          <View style={s.heroPagination}>
-            {heroSlides.map((slide,index)=><Pressable key={slide.art} accessibilityRole="button" accessibilityLabel={`Show hero ${index+1}`} accessibilityState={{selected:heroIndex===index}} onPress={()=>setHeroIndex(index)} style={[s.heroDot,heroIndex===index&&s.heroDotActive]}/>)}
-          </View>
-        </View>
-        <View accessibilityRole="image" accessibilityLabel={activeHero.art==='rider'?'Food delivery scooter':activeHero.art==='store'?'A local storefront':'A food truck delivering an order'} style={[s.heroArt,activeHero.art==='rider'?s.heroRiderArt:activeHero.art==='store'?s.heroStoreArt:s.heroDeliveryArt]}>
-          {activeHero.art==='rider'
-            ?<DeliveryRiderIllustration primary={c.primary} size={140}/>
-            :activeHero.art==='store'
-              ?<StorefrontIllustration primary={c.primary} soft={c.primarySoft} accent={c.accent} size={120}/>
-              :<DeliveryVanIllustration primary={c.primary} soft={c.primarySoft} accent={c.accent} size={122}/>}
-          {activeHero.art==='delivery'&&<View style={s.heroArtBadge}><Ionicons name="checkmark" size={11} color="#ffffff"/></View>}
-        </View>
+      if(item.type==='hero')return <View style={s.heroCarousel}>
+        <ScrollView
+          ref={heroCarouselRef}
+          horizontal
+          contentContainerStyle={{paddingRight:20}}
+          snapToInterval={heroCardStride}
+          snapToAlignment="start"
+          showsHorizontalScrollIndicator={false}
+          decelerationRate="fast"
+          onMomentumScrollEnd={event=>{const next=Math.min(heroSlides.length-1,Math.max(0,Math.round(event.nativeEvent.contentOffset.x/heroCardStride)));heroIndexRef.current=next;setHeroIndex(next);}}
+        >
+          {heroSlides.map((slide,index)=><View key={slide.art} style={[s.greetingRow,{width:heroCardStride-10,marginRight:10},heroColorways[index]]}>
+            <Text style={s.heroEyebrow}>{index===0?'WELCOME TO SMILE':index===1?'YOUR NEIGHBOURHOOD':'MADE FOR YOUR CRAVINGS'}</Text>
+            <Text style={s.greeting}>{slide.title}</Text>
+            <Text style={s.greetingPrompt}>{slide.body}</Text>
+          </View>)}
+        </ScrollView>
+        <View style={s.heroPagination}>{heroSlides.map((slide,index)=><Pressable key={slide.art} accessibilityRole="button" accessibilityLabel={`Show hero card ${index+1}`} accessibilityState={{selected:heroIndex===index}} onPress={()=>{heroIndexRef.current=index;setHeroIndex(index);heroCarouselRef.current?.scrollTo({x:index*heroCardStride,animated:true});}} style={s.heroProgressHit}><View style={[s.heroProgressMark,heroIndex===index&&s.heroProgressMarkActive]}/></Pressable>)}</View>
       </View>;
 
       if(item.type==='search')return <View style={s.searchStickyWrapper}>
@@ -242,18 +249,17 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
 const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   listView:{flex:1,backgroundColor:c.canvas},
   list:{paddingBottom:customerSpace.lg,backgroundColor:c.canvas},
-  greetingRow:{minHeight:150,flexDirection:'row',alignItems:'center',justifyContent:'space-between',padding:customerSpace.md,marginHorizontal:customerSpace.lg,marginTop:customerSpace.xs,marginBottom:customerSpace.sm,borderRadius:customerRadius.xl,backgroundColor:c.primarySoft},
+  heroCarousel:{marginHorizontal:customerSpace.lg,marginTop:customerSpace.xs,marginBottom:customerSpace.sm},
+  greetingRow:{height:128,flexDirection:'column',alignItems:'flex-start',justifyContent:'center',paddingHorizontal:20,paddingVertical:14,marginTop:0,marginBottom:0,borderRadius:customerRadius.lg,overflow:'hidden'},
+  heroEyebrow:{fontSize:9,lineHeight:13,fontWeight:'900',letterSpacing:1.35,color:'rgba(255,255,255,.82)',marginBottom:9},
   greetingCopy:{flex:1,minWidth:0,paddingRight:customerSpace.sm},
-  greeting:{fontSize:23,lineHeight:28,fontWeight:'900',letterSpacing:-.6,color:c.ink},
-  greetingPrompt:{fontSize:12,lineHeight:18,color:c.ink,marginTop:7},
-  heroPagination:{flexDirection:'row',alignItems:'center',gap:5,marginTop:8},
-  heroDot:{width:5,height:5,borderRadius:3,backgroundColor:'#cadcdd'},
-  heroDotActive:{width:15,backgroundColor:c.primary},
-  heroArt:{alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:c.border,borderRadius:customerRadius.lg,backgroundColor:c.heroArtBackground,shadowColor:c.primary,shadowOpacity:.08,shadowRadius:8,shadowOffset:{width:0,height:4},elevation:2},
-  heroRiderArt:{width:148,height:124},
-  heroStoreArt:{width:136,height:124},
-  heroDeliveryArt:{width:136,height:124},
-  heroArtBadge:{position:'absolute',right:-4,top:2,width:23,height:23,alignItems:'center',justifyContent:'center',borderRadius:12,backgroundColor:c.surface,borderWidth:1,borderColor:c.border},
+  greetingCopy:{flex:1,minWidth:0,paddingRight:customerSpace.sm,justifyContent:'center'},
+  greeting:{fontSize:25,lineHeight:29,fontWeight:'900',letterSpacing:-.85,color:'#ffffff'},
+  greetingPrompt:{fontSize:13,lineHeight:19,fontWeight:'600',letterSpacing:.05,color:'#ffffff',marginTop:9,opacity:.96},
+  heroPagination:{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:5,marginTop:8},
+  heroProgressHit:{minWidth:12,minHeight:14,alignItems:'center',justifyContent:'center'},
+  heroProgressMark:{width:4,height:4,borderRadius:2,backgroundColor:'#b9c2c2'},
+  heroProgressMarkActive:{width:12,height:3,borderRadius:2,backgroundColor:'#087f8c'},
   searchStickyWrapper:{paddingTop:customerSpace.xs,paddingBottom:customerSpace.sm,backgroundColor:c.canvas},
   searchRow:{minHeight:48,flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,marginHorizontal:customerSpace.lg,borderRadius:customerRadius.pill,backgroundColor:'#f1f1f1'},
   searchInput:{flex:1,minWidth:0,height:48,fontSize:12,color:c.ink},
@@ -315,3 +321,9 @@ const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   retryText:{fontSize:11,fontWeight:'800',color:'white'},
   footer:{height:18},
 });
+
+const heroColorways=[
+  {backgroundColor:'#ef5b3f'},
+  {backgroundColor:'#7148c6'},
+  {backgroundColor:'#087f8c'},
+] as const;

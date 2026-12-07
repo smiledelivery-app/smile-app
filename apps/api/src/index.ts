@@ -802,7 +802,7 @@ app.post('/api/v1/auth/register/verify',async(req,res,next)=>{
 });
 
 app.post('/api/v1/auth/login', async (req,res,next) => {
-  const input = z.object({identifier:loginIdentifierInput.optional(),email:emailSchema.optional(),role:z.enum(['CUSTOMER','VENDOR','RIDER']).optional(),password:passSchema})
+  const input = z.object({identifier:loginIdentifierInput.optional(),email:emailSchema.optional(),role:z.enum(['CUSTOMER','VENDOR','RIDER','ADMIN']).optional(),password:passSchema})
     .refine(value=>Boolean(value.identifier||value.email))
     .safeParse(req.body);
   if(!input.success) return res.status(400).json({error:{code:'INVALID_INPUT',message:'Enter your email or phone number and password.'}});
@@ -811,7 +811,7 @@ app.post('/api/v1/auth/login', async (req,res,next) => {
   try {
     const user = await findLoginUser(identifier);
     if(!user || !await verifyPassword(input.data.password,user.passwordHash)) return res.status(401).json({error:{code:'INVALID_CREDENTIALS',message:'Email or phone number and password are incorrect.'}});
-    const requestedRole=input.data.role??Role.CUSTOMER;
+    const requestedRole=input.data.role==='ADMIN'?user.roles.find(isAdminRole):input.data.role??Role.CUSTOMER;
     if(!canSelectRole(user.roles,requestedRole))return res.status(403).json({error:{code:'ROLE_ACCESS_DENIED',message:'This account does not have access to the selected role.'}});
     const demoAccess=canAccessDemoFeatures(user.email,user.isDemo,process.env.NODE_ENV);
     const seededDemoAccount=user.email?.toLowerCase()==='smile@gmail.com'||user.email?.endsWith('.demo@makanza.example');

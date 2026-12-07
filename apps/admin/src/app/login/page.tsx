@@ -8,7 +8,7 @@ import { ArrowRight, Eye, EyeOff, ShieldCheck } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
-import { api, apiBaseUrl, setToken } from '@/lib/api';
+import { api, apiBaseUrl, setActiveRole, setToken } from '@/lib/api';
 
 const schema = z.object({
   email: z.string().email('Enter a valid email address.'),
@@ -25,12 +25,14 @@ export default function LoginPage() {
   const onSubmit = async (values: Credentials) => {
     setError('');
     try {
-      const session = await api<{ token: string }>('/auth/login', { method: 'POST', body: JSON.stringify(values) });
+      const session = await api<{ token: string; user: { roles: string[] } }>('/auth/login', { method: 'POST', body: JSON.stringify({ ...values, role: 'ADMIN' }) });
       setToken(session.token);
+      setActiveRole(session.user.roles.find(role => role === 'SUPER_ADMIN' || role === 'ADMIN' || role.endsWith('_ADMIN') || role.endsWith('_MANAGER') || role === 'ANALYST') ?? null);
       await api('/admin/overview');
       router.replace('/');
     } catch (reason) {
       setToken(null);
+      setActiveRole(null);
       if (reason instanceof TypeError) {
         setError(`The browser could not complete a request to ${apiBaseUrl}. The browser does not expose whether this is a CORS rejection, a network problem, or an unavailable API. Check the browser Network panel for the failed request, and verify the API responds to requests from ${window.location.origin}.`);
       } else {

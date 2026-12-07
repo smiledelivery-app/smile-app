@@ -2,6 +2,7 @@
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:4100/api/v1').replace(/\/$/, '');
 const TOKEN_KEY = 'smile.admin.session';
+const ROLE_KEY = 'smile.admin.role';
 export const apiBaseUrl = API_URL;
 
 export class ApiError extends Error {
@@ -18,7 +19,20 @@ export function getToken() {
 export function setToken(token: string | null) {
   if (typeof window === 'undefined') return;
   if (token) window.sessionStorage.setItem(TOKEN_KEY, token);
-  else window.sessionStorage.removeItem(TOKEN_KEY);
+  else {
+    window.sessionStorage.removeItem(TOKEN_KEY);
+    window.sessionStorage.removeItem(ROLE_KEY);
+  }
+}
+
+export function setActiveRole(role: string | null) {
+  if (typeof window === 'undefined') return;
+  if (role) window.sessionStorage.setItem(ROLE_KEY, role);
+  else window.sessionStorage.removeItem(ROLE_KEY);
+}
+
+function getActiveRole() {
+  return typeof window === 'undefined' ? null : window.sessionStorage.getItem(ROLE_KEY);
 }
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
@@ -28,6 +42,7 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers: {
       ...(init.body ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(token && getActiveRole() ? { 'x-active-role': getActiveRole()! } : {}),
       ...init.headers,
     },
     cache: 'no-store',
