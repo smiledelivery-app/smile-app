@@ -37,6 +37,7 @@ const phoneVerificationBypass = process.env.PHONE_VERIFICATION_BYPASS === 'true'
 const phoneVerificationDebugResponse = process.env.PHONE_VERIFICATION_DEBUG_RESPONSE === 'true';
 const vendorNotificationStatuses: OrderStatus[] = [OrderStatus.CONFIRMED,OrderStatus.CANCELLED,OrderStatus.RIDER_ASSIGNED,OrderStatus.PICKED_UP];
 type WalletRole=Extract<Role,'CUSTOMER'|'VENDOR'|'RIDER'>;
+function isWalletRole(role:Role):role is WalletRole{return role===Role.CUSTOMER||role===Role.VENDOR||role===Role.RIDER;}
 async function notifyOrderStatus(orderId:string,status:OrderStatus,extraRecipientUserId?:string) {
   const order=await prisma.order.findUnique({
     where:{id:orderId},
@@ -1922,7 +1923,7 @@ app.post(['/webhooks/paystack','/api/v1/webhooks/paystack'],async(req:RawRequest
       if((verified.channel==='dedicated_nuban'&&purpose!=='wallet_topup')||(purpose===''&&Boolean(verified.customerCode))) {
         let wallet=verified.receiverAccountNumber?await prisma.wallet.findUnique({where:{dvaAccountNumber:verified.receiverAccountNumber},select:{id:true,userId:true,role:true,dvaAccountNumber:true,paystackCustomerCode:true}}):null;
         if(!wallet&&verified.customerCode)wallet=await prisma.wallet.findUnique({where:{paystackCustomerCode:verified.customerCode},select:{id:true,userId:true,role:true,dvaAccountNumber:true,paystackCustomerCode:true}});
-        if(wallet)await reconcileTitanTransaction(wallet,verified.reference,verified);
+        if(wallet&&isWalletRole(wallet.role))await reconcileTitanTransaction(wallet,verified.reference,verified);
       }
       if(purpose==='order_payment'&&userId&&orderId) {
         const outcome=await prisma.$transaction(async tx=>{
@@ -2642,7 +2643,7 @@ app.post('/api/v1/admin/disputes/:ticketId/reconcile-wallet-transfer',requireUse
     if(!ticket?.customerId)return res.status(404).json({error:{code:'PAYMENT_REPORT_NOT_FOUND',message:'This payment report is not available for reconciliation.'}});
     const wallet=await prisma.wallet.findUnique({where:{userId_role:{userId:ticket.customerId,role:Role.CUSTOMER}},select:{id:true,userId:true,role:true,dvaAccountNumber:true,paystackCustomerCode:true}});
     if(!wallet)return res.status(404).json({error:{code:'CUSTOMER_WALLET_NOT_FOUND',message:'The reported customer wallet could not be found.'}});
-    const result=await reconcileTitanTransaction(wallet,input.data.reference);
+    const result=await reconcileTitanTransaction({...wallet,role:Role.CUSTOMER},input.data.reference);
     if(result.status!=='success')return res.status(202).json({data:{...result,reportId:ticket.id}});
     await prisma.$transaction(async tx=>{
       await tx.supportTicket.update({where:{id:ticket.id},data:{status:SupportTicketStatus.RESOLVED,resolution:`Paystack confirmed and reconciled transfer ${input.data.reference}. Wallet credited: ${result.credited?'yes':'already reconciled'}.`,assignedAdminId:req.auth!.userId,resolvedAt:new Date()}});
