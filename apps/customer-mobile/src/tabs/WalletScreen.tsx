@@ -60,6 +60,10 @@ export default function WalletScreen({ token, demoMode, colors, onBack, onSignIn
   const [topUpModalVisible,setTopUpModalVisible]=useState(false);
   const [topUpAmount,setTopUpAmount]=useState('');
   const [topUpError,setTopUpError]=useState('');
+  const [reconcileModalVisible,setReconcileModalVisible]=useState(false);
+  const [reconcileReference,setReconcileReference]=useState('');
+  const [reconcileBusy,setReconcileBusy]=useState(false);
+  const [reconcileError,setReconcileError]=useState('');
   const p=customerPalette(colors);
   const s = styles(p);
 
@@ -210,6 +214,23 @@ export default function WalletScreen({ token, demoMode, colors, onBack, onSignIn
     }catch(reason){setNotice(reason instanceof Error?`Payment returned from checkout, but confirmation is still pending: ${reason.message}`:'Payment confirmation is still pending. Check your wallet again shortly.');}
   };
 
+  const reconcileTransfer=async()=>{
+    if(!token)return;
+    const reference=reconcileReference.trim();
+    if(reference.length<8){setReconcileError('Enter the transaction reference from your bank or Paystack receipt.');return;}
+    setReconcileBusy(true);setReconcileError('');
+    try{
+      const result=await api.post<{status:string;credited:boolean;balanceMinor:number|null}>('/wallet/transactions/reconcile',{reference},token);
+      if(result.status==='success'&&result.balanceMinor!==null){
+        setBalanceMinor(result.balanceMinor);setBalanceAvailable(true);setBalanceFromApi(true);
+        setNotice(result.credited?'Transfer reconciled. Your wallet balance and history are updated.':'This transfer was already reconciled.');
+        setReconcileModalVisible(false);setReconcileReference('');
+        await refreshWallet();
+      }else setReconcileError('Paystack has not confirmed this transaction yet. Try again shortly.');
+    }catch(reason){setReconcileError(reason instanceof Error?reason.message:'Could not verify this Paystack transaction.');}
+    finally{setReconcileBusy(false);}
+  };
+
   const retryDva=async()=>{
     if(!token){onSignIn();return;}
     setDvaRetryBusy(true);
@@ -279,7 +300,7 @@ export default function WalletScreen({ token, demoMode, colors, onBack, onSignIn
 
     <View style={s.historyHeading}>
       <View><Text style={s.historyTitle}>Recent activity</Text><Text style={s.historySubtitle}>Payments and refunds on your orders</Text></View>
-      {token && <Pressable accessibilityRole="button" accessibilityLabel="View all wallet activity" onPress={onHistory} style={s.seeAllButton}><Text style={s.seeAllText}>View all</Text><Ionicons name="chevron-forward" size={15} color={p.primary}/></Pressable>}
+      {token&&<View style={{flexDirection:'row',alignItems:'center',gap:12}}><Pressable accessibilityRole="button" onPress={()=>{setReconcileError('');setReconcileModalVisible(true);}} style={s.seeAllButton}><Text style={s.seeAllText}>Sync transfer</Text></Pressable><Pressable accessibilityRole="button" accessibilityLabel="View all wallet activity" onPress={onHistory} style={s.seeAllButton}><Text style={s.seeAllText}>View all</Text><Ionicons name="chevron-forward" size={15} color={p.primary}/></Pressable></View>}
     </View>
 
     <ScrollView horizontal showsHorizontalScrollIndicator={false} style={s.filterScroller} contentContainerStyle={s.filters}>{filters.map(item => {
@@ -360,6 +381,16 @@ export default function WalletScreen({ token, demoMode, colors, onBack, onSignIn
         </View>
       </View>
     </View>
+  </Modal>
+  <Modal visible={reconcileModalVisible} transparent animationType="slide" onRequestClose={()=>{if(!reconcileBusy)setReconcileModalVisible(false);}}>
+    <View style={s.topUpOverlay}><View style={[s.topUpSheet,{paddingBottom:Math.max(insets.bottom+customerSpace.lg,customerSpace.xl)}]}>
+      <View style={s.topUpHeader}><View style={s.topUpIcon}><Ionicons name="sync-outline" size={21} color={p.primary}/></View><Pressable accessibilityRole="button" accessibilityLabel="Close transfer reconciliation" disabled={reconcileBusy} onPress={()=>setReconcileModalVisible(false)} style={s.topUpClose}><Ionicons name="close" size={20} color={p.muted}/></Pressable></View>
+      <Text style={s.topUpTitle}>Sync a bank transfer</Text><Text style={s.topUpSubtitle}>Enter the Paystack reference from your successful Titan account transfer.</Text>
+      <Text style={s.topUpLabel}>PAYSTACK REFERENCE</Text>
+      <View style={[s.amountInputWrap,!!reconcileError&&s.amountInputInvalid]}><TextInput accessibilityLabel="Paystack transaction reference" value={reconcileReference} onChangeText={(value:string)=>{setReconcileReference(value);if(reconcileError)setReconcileError('');}} placeholder="Transaction reference" placeholderTextColor={p.muted} autoCapitalize="none" autoCorrect={false} returnKeyType="done" style={s.amountInput}/></View>
+      {reconcileError?<Text accessibilityRole="alert" style={s.topUpError}>{reconcileError}</Text>:null}
+      <View style={s.topUpActions}><Pressable accessibilityRole="button" disabled={reconcileBusy} onPress={()=>setReconcileModalVisible(false)} style={s.topUpCancel}><Text style={s.topUpCancelText}>Cancel</Text></Pressable><Pressable accessibilityRole="button" disabled={reconcileBusy} onPress={()=>void reconcileTransfer()} style={[s.topUpConfirm,reconcileBusy&&{opacity:.65}]}>{reconcileBusy?<ActivityIndicator size="small" color="white"/>:null}<Text style={s.topUpConfirmText}>{reconcileBusy?'Checking Paystack…':'Verify and sync'}</Text></Pressable></View>
+    </View></View>
   </Modal>
   {checkout&&<PaystackCheckoutModal visible authorizationUrl={checkout.authorizationUrl} reference={checkout.reference} colors={colors} onClose={closeCheckout} onPaymentReturn={verifyTopUp}/>}</View>;
 }

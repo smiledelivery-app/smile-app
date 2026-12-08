@@ -306,7 +306,9 @@ async function provisionDva(userId:string,role:WalletRole=Role.CUSTOMER) {
     const user=await prisma.user.findUnique({where:{id:userId},select:{id:true,name:true,email:true,phone:true,isDemo:true}});
     if(!user)return;
     if(user.isDemo)return;
-    const wallet=await ensureWallet(user.id,role); if(wallet.dvaStatus==='ACTIVE'||wallet.dvaAccountNumber)return;
+    const wallet=await ensureWallet(user.id,role);
+    if(wallet.dvaStatus==='ACTIVE'&&wallet.dvaAccountNumber)return;
+    if(wallet.dvaAccountNumber){await prisma.wallet.update({where:{id:wallet.id},data:{dvaStatus:'ACTIVE',dvaError:null}});return;}
     if(!paystackSecret()||!user.email||!user.phone){const missing=!paystackSecret()?'PAYSTACK_SECRET_KEY':!user.email?'email_address':'phone_number';const message=!paystackSecret()?'Virtual accounts are temporarily unavailable. Please contact support.':!user.email?'Add a valid email address to your profile, then retry.':'Add a valid phone number to your profile, then retry.';await prisma.wallet.update({where:{id:wallet.id},data:{dvaStatus:'FAILED',dvaError:message}});console.warn(JSON.stringify({event:'dva_provision_skipped',userId,reason:`missing_${missing}`}));return;}
     const names=nameParts(user.name);
     const customerCode=wallet.paystackCustomerCode??await createPaystackCustomer({...names,email:user.email,phone:user.phone},paystackSecret());
@@ -380,6 +382,23 @@ async function syncTitanWallet(userId:string,role:WalletRole) {
   }
   return credited;
   }catch(error){titanWalletSyncAt.delete(syncKey);console.error(JSON.stringify({event:'titan_wallet_sync_failed',role,errorType:error instanceof Error?error.name:'unknown',message:error instanceof Error?error.message:'Unknown Paystack error'}));return 0;}
+}
+async function reconcileTitanTransaction(wallet:{id:string;userId:string;role:WalletRole;dvaAccountNumber:string|null;paystackCustomerCode:string|null},reference:string,verifiedResult?:Awaited<ReturnType<typeof verifyPaystackTransaction>>){
+  if(!wallet.dvaAccountNumber)throw Object.assign(new Error('Your Titan account is not ready yet.'),{status:409,code:'TITAN_ACCOUNT_NOT_READY'});
+  const verified=verifiedResult??await verifyPaystackTransaction(reference,paystackSecret());
+  if(verified.status.toLowerCase()!=='success')return{status:verified.status,credited:false,balanceMinor:null};
+  const accountMatches=verified.receiverAccountNumber===wallet.dvaAccountNumber;
+  const customerMatches=Boolean(wallet.paystackCustomerCode&&verified.customerCode===wallet.paystackCustomerCode);
+  if(verified.currency!=='NGN'||verified.channel!=='dedicated_nuban'||(!accountMatches&&!customerMatches)){
+    throw Object.assign(new Error('This successful Paystack transaction was not sent to your Smile Titan account.'),{status:404,code:'TITAN_TRANSACTION_NOT_FOR_WALLET'});
+  }
+  const creditReference=`paystack_${verified.reference}`;
+  let credited=false;
+  try{credited=(await creditWallet({userId:wallet.userId,role:wallet.role,amountMinor:verified.amountMinor,reference:creditReference,type:'TOPUP',metadata:{channel:'dedicated_nuban',source:'paystack_reference_reconciliation'}})).credited;}
+  catch(error){if(!(error instanceof Prisma.PrismaClientKnownRequestError&&['P2002','P2034'].includes(error.code))||!await prisma.walletTransaction.findUnique({where:{reference:creditReference},select:{id:true}}))throw error;}
+  if(credited)emitWalletCreditNotification(wallet.userId,verified.amountMinor,creditReference,'DVA_TOPUP');
+  const updated=await prisma.wallet.findUniqueOrThrow({where:{id:wallet.id},select:{balanceMinor:true}});
+  return{status:'success',credited,balanceMinor:updated.balanceMinor};
 }
 async function estimateRouteDistanceMeters(
   vendor: { id: string; address: string; latitude: Prisma.Decimal | null; longitude: Prisma.Decimal | null; geocodedAt: Date | null },
@@ -1679,6 +1698,20 @@ app.post('/api/v1/wallet/dva/retry',requireUser,requireRole(Role.CUSTOMER),async
   try { const wallet=await ensureWallet(req.auth!.userId,Role.CUSTOMER);if(wallet.dvaStatus==='ACTIVE')return res.json({data:{status:'ACTIVE'}});await prisma.wallet.update({where:{id:wallet.id},data:{dvaStatus:'PENDING',dvaError:null}});void provisionDva(req.auth!.userId);return res.status(202).json({data:{status:'PENDING'}}); }
   catch(error){return next(error);}
 });
+app.post('/api/v1/wallet/transactions/reconcile',requireUser,requireRole(Role.CUSTOMER),async(req:AuthRequest,res,next)=>{
+  const input=z.object({reference:z.string().trim().min(8).max(120)}).safeParse(req.body);
+  if(!input.success)return res.status(400).json({error:{code:'INVALID_PAYSTACK_REFERENCE',message:'Enter a valid Paystack transaction reference.'}});
+  try{
+    const wallet=await ensureWallet(req.auth!.userId,Role.CUSTOMER);
+    const result=await reconcileTitanTransaction({id:wallet.id,userId:wallet.userId,role:Role.CUSTOMER,dvaAccountNumber:wallet.dvaAccountNumber,paystackCustomerCode:wallet.paystackCustomerCode},input.data.reference);
+    return res.status(result.status==='success'?200:202).json({data:result});
+  }catch(error){
+    if(error instanceof PaystackError)return res.status(503).json({error:{code:'PAYSTACK_UNAVAILABLE',message:error.message}});
+    const failure=error as Error&{status?:number;code?:string};
+    if(failure.status)return res.status(failure.status).json({error:{code:failure.code??'RECONCILIATION_FAILED',message:failure.message}});
+    return next(error);
+  }
+});
 
 app.get('/api/v1/vendor/wallet',requireUser,requireRole(Role.VENDOR),async(req:AuthRequest,res,next)=>{
   try{
@@ -1690,6 +1723,18 @@ app.get('/api/v1/vendor/wallet',requireUser,requireRole(Role.VENDOR),async(req:A
     const refreshedWallet=await ensureWallet(req.auth!.userId,Role.VENDOR);
     const transactions=await prisma.walletTransaction.findMany({where:{walletId:wallet.id},orderBy:{createdAt:'desc'},take:50,select:{id:true,type:true,direction:true,status:true,amountMinor:true,balanceAfter:true,reference:true,orderId:true,createdAt:true}});
     return res.json({data:{vendorStatus:vendor.status,balanceMinor:refreshedWallet.balanceMinor,currency:refreshedWallet.currency,status:refreshedWallet.status,dva:{accountNumber:refreshedWallet.dvaAccountNumber,accountName:refreshedWallet.dvaAccountName,bankName:refreshedWallet.dvaBankName,bankSlug:refreshedWallet.dvaBankSlug,status:refreshedWallet.dvaStatus,error:refreshedWallet.dvaError},payoutAccount:{accountLast4:refreshedWallet.payoutAccountLast4,accountName:refreshedWallet.payoutAccountName,bankName:refreshedWallet.payoutBankName,bankCode:refreshedWallet.payoutBankCode,status:refreshedWallet.payoutStatus},transactions}});
+  }catch(error){return next(error);}
+});
+
+app.post('/api/v1/vendor/wallet/dva/retry',requireUser,requireRole(Role.VENDOR),async(req:AuthRequest,res,next)=>{
+  try{
+    const vendor=await prisma.vendor.findFirst({where:{ownerId:req.auth!.userId,status:{in:[VendorStatus.DRAFT,VendorStatus.PENDING_REVIEW,VendorStatus.APPROVED]}},select:{id:true}});
+    if(!vendor)return res.status(403).json({error:{code:'VENDOR_NOT_APPROVED',message:'An approved vendor account is required.'}});
+    const wallet=await ensureWallet(req.auth!.userId,Role.VENDOR);
+    if(wallet.dvaStatus==='ACTIVE'&&wallet.dvaAccountNumber)return res.json({data:{status:'ACTIVE'}});
+    await prisma.wallet.update({where:{id:wallet.id},data:{dvaStatus:'PENDING',dvaError:null}});
+    void provisionDva(req.auth!.userId,Role.VENDOR);
+    return res.status(202).json({data:{status:'PENDING'}});
   }catch(error){return next(error);}
 });
 
@@ -1760,6 +1805,18 @@ app.get('/api/v1/rider/wallet',requireUser,requireRole(Role.RIDER),async(req:Aut
     const refreshedWallet=await ensureWallet(req.auth!.userId,Role.RIDER);
     const transactions=await prisma.walletTransaction.findMany({where:{walletId:wallet.id},orderBy:{createdAt:'desc'},take:50,select:{id:true,type:true,direction:true,status:true,amountMinor:true,balanceAfter:true,reference:true,orderId:true,createdAt:true}});
     return res.json({data:{riderStatus:rider.status,balanceMinor:refreshedWallet.balanceMinor,currency:refreshedWallet.currency,status:refreshedWallet.status,dva:{accountNumber:refreshedWallet.dvaAccountNumber,accountName:refreshedWallet.dvaAccountName,bankName:refreshedWallet.dvaBankName,bankSlug:refreshedWallet.dvaBankSlug,status:refreshedWallet.dvaStatus,error:refreshedWallet.dvaError},payoutAccount:{accountLast4:refreshedWallet.payoutAccountLast4,accountName:refreshedWallet.payoutAccountName,bankName:refreshedWallet.payoutBankName,bankCode:refreshedWallet.payoutBankCode,status:refreshedWallet.payoutStatus},transactions}});
+  }catch(error){return next(error);}
+});
+
+app.post('/api/v1/rider/wallet/dva/retry',requireUser,requireRole(Role.RIDER),async(req:AuthRequest,res,next)=>{
+  try{
+    const rider=await prisma.riderProfile.findUnique({where:{userId:req.auth!.userId},select:{id:true}});
+    if(!rider)return res.status(403).json({error:{code:'RIDER_PROFILE_REQUIRED',message:'Submit a rider application first.'}});
+    const wallet=await ensureWallet(req.auth!.userId,Role.RIDER);
+    if(wallet.dvaStatus==='ACTIVE'&&wallet.dvaAccountNumber)return res.json({data:{status:'ACTIVE'}});
+    await prisma.wallet.update({where:{id:wallet.id},data:{dvaStatus:'PENDING',dvaError:null}});
+    void provisionDva(req.auth!.userId,Role.RIDER);
+    return res.status(202).json({data:{status:'PENDING'}});
   }catch(error){return next(error);}
 });
 
@@ -1852,13 +1909,9 @@ app.post(['/webhooks/paystack','/api/v1/webhooks/paystack'],async(req:RawRequest
         if(result.credited)emitWalletCreditNotification(userId,verified.amountMinor,creditReference,'TOPUP');
       }
       if((verified.channel==='dedicated_nuban'&&purpose!=='wallet_topup')||(purpose===''&&Boolean(verified.customerCode))) {
-        let wallet=verified.accountNumber?await prisma.wallet.findUnique({where:{dvaAccountNumber:verified.accountNumber},select:{userId:true,role:true}}):null;
-        if(!wallet&&verified.customerCode)wallet=await prisma.wallet.findUnique({where:{paystackCustomerCode:verified.customerCode},select:{userId:true,role:true}});
-        if(wallet){
-          const creditReference=`paystack_${verified.reference}`;
-          const result=await creditWallet({userId:wallet.userId,role:wallet.role,amountMinor:verified.amountMinor,reference:creditReference,type:'TOPUP',metadata:{channel:'dedicated_nuban'}});
-          if(result.credited)emitWalletCreditNotification(wallet.userId,verified.amountMinor,creditReference,'DVA_TOPUP');
-        }
+        let wallet=verified.receiverAccountNumber?await prisma.wallet.findUnique({where:{dvaAccountNumber:verified.receiverAccountNumber},select:{id:true,userId:true,role:true,dvaAccountNumber:true,paystackCustomerCode:true}}):null;
+        if(!wallet&&verified.customerCode)wallet=await prisma.wallet.findUnique({where:{paystackCustomerCode:verified.customerCode},select:{id:true,userId:true,role:true,dvaAccountNumber:true,paystackCustomerCode:true}});
+        if(wallet)await reconcileTitanTransaction(wallet,verified.reference,verified);
       }
       if(purpose==='order_payment'&&userId&&orderId) {
         const outcome=await prisma.$transaction(async tx=>{

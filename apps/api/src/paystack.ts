@@ -8,7 +8,7 @@ export class PaystackError extends Error {
 }
 export class PaystackAccountResolutionError extends PaystackError {}
 export type PaystackInitialization={authorizationUrl:string;accessCode:string;reference:string};
-export type PaystackVerification={reference:string;amountMinor:number;status:string;metadata:Record<string,unknown>;channel:string|null;customerCode:string|null;accountNumber:string|null};
+export type PaystackVerification={reference:string;amountMinor:number;currency:string;status:string;metadata:Record<string,unknown>;channel:string|null;customerCode:string|null;receiverAccountNumber:string|null};
 export type PaystackBank={name:string;code:string};
 export type PaystackTransfer={reference:string;transferCode:string|null;status:string};
 export type PaystackRefund={id:string|null;status:string;amountMinor:number|null;transactionReference:string|null};
@@ -44,7 +44,7 @@ export async function verifyPaystackTransaction(reference:string,secret:string,f
   const amount=data.amount; const amountMinor=typeof amount==='number'?amount:Number(amount);
   if(!Number.isSafeInteger(amountMinor)||amountMinor<1) throw new PaystackError('Paystack returned an invalid amount.');
   const customer=readRecord(data.customer),authorization=readRecord(data.authorization);
-  return {reference:readString(data.reference)??reference,amountMinor,status:readString(data.status)??'',metadata:readRecord(data.metadata),channel:readString(data.channel),customerCode:readString(customer.customer_code),accountNumber:readString(authorization.account_number)};
+  return {reference:readString(data.reference)??reference,amountMinor,currency:readString(data.currency)??'',status:readString(data.status)??'',metadata:readRecord(data.metadata),channel:readString(data.channel)??readString(authorization.channel),customerCode:readString(customer.customer_code),receiverAccountNumber:readString(authorization.receiver_bank_account_number)??readString(data.receiver_bank_account_number)};
 }
 
 /** Lists successful transfers credited to one assigned Titan virtual account. */
