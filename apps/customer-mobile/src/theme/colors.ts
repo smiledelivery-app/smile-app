@@ -1,4 +1,3 @@
-// `green` remains the compatibility key for the customer brand's teal primary.
-export const lightColors={ink:'#1f2321',green:'#00666f',mint:'#e5f1f1',cream:'#f6f5f2',paper:'#fbfbfa',card:'#ffffff',muted:'#4f5451',accent:'#43b6bd',line:'#eaeae7',isDark:false} as const;
-export const darkColors={ink:'#eff0e7',green:'#80cbd1',mint:'#1d393d',cream:'#19241e',paper:'#0a120e',card:'#111a15',muted:'#b5bcb3',accent:'#9bdde0',line:'rgba(239,240,231,0.09)',isDark:true} as const;
+export const lightColors={primary:'#1E5B3A',primaryDark:'#14402A',primaryTint:'#E3EFE6',accent:'#F2A33A',accentTint:'#FBE7C6',onAccent:'#17261D',onPrimary:'#FFFFFF',background:'#FFFFFF',card:'#FFFFFF',border:'#E6E0D2',ink:'#17261D',muted:'#5A675E',green:'#1E5B3A',mint:'#E3EFE6',cream:'#FBE7C6',paper:'#FFFFFF',line:'#E6E0D2',isDark:false} as const;
+export const darkColors={primary:'#78B58D',primaryDark:'#14402A',primaryTint:'#1D3527',accent:'#F2A33A',accentTint:'#49351D',onAccent:'#17261D',onPrimary:'#FFFFFF',background:'#0E1711',card:'#142019',border:'#2B3A2F',ink:'#F2F5F1',muted:'#B6C1B8',green:'#78B58D',mint:'#1D3527',cream:'#49351D',paper:'#0E1711',line:'#2B3A2F',isDark:true} as const;
 export type AppColors=typeof lightColors|typeof darkColors;

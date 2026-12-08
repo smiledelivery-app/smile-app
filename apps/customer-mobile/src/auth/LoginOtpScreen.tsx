@@ -28,24 +28,24 @@ export default function LoginOtpScreen(p: Props) {
       <Text style={[t.kicker, p.dark && t.mutedDark]}>{p.channel.toUpperCase()} SIGN-IN</Text>
       <Text style={[t.title, p.dark && t.textDark]}>{p.channel==='sms'?'Check your messages.':'Check WhatsApp.'}</Text>
       <Text style={[t.body, p.dark && t.mutedDark]}>
-        If an account matches {p.identifier}, we sent a six-digit sign-in code by {p.channel==='sms'?'SMS':'WhatsApp'} and to its email address.
+        If an account matches {p.identifier}, we sent a four-digit sign-in code by {p.channel==='sms'?'SMS':'WhatsApp'} and to its email address.
       </Text>
       <FormField
         dark={p.dark}
         label="Six-digit code"
         value={p.code}
-        onChangeText={value => p.onCode(value.replace(/\D/g, '').slice(0, 6))}
-        placeholder="000000"
+        onChangeText={value => p.onCode(value.replace(/\D/g, '').slice(0, 4))}
+        placeholder="0000"
         keyboardType="number-pad"
         autoComplete="one-time-code"
-        maxLength={6}
+        maxLength={4}
       />
       {p.error ? <Text accessibilityRole="alert" style={t.error}>{p.error}</Text> : null}
       <Button
         title={p.busy ? 'Verifying…' : 'Verify and sign in'}
         colors={colors}
         loading={p.busy}
-        disabled={p.code.length !== 6}
+        disabled={p.code.length !== 4}
         onPress={p.onVerify}
         style={{ marginTop: 18 }}
       />

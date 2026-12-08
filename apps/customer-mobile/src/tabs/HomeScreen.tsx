@@ -12,7 +12,7 @@ import { darkColors, lightColors } from '../theme/colors';
 
 type PopularProduct={product:Product;vendor:Vendor};
 type UserLocation={latitude:number;longitude:number};
-type Props={vendors:Vendor[];userLocation:UserLocation|null;popularProducts:PopularProduct[];popularLoading:boolean;popularError:string;loading:boolean;error:string;query:string;dark:boolean;customerName?:string;favoriteVendorIds:string[];onToggleFavorite:(vendorId:string)=>void;onQuery:(value:string)=>void;onSearch:(term?:string)=>void;onOpen:(vendor:Vendor)=>void;onRetry:()=>void};
+type Props={vendors:Vendor[];userLocation:UserLocation|null;popularProducts:PopularProduct[];popularLoading:boolean;popularError:string;loading:boolean;error:string;query:string;dark:boolean;customerName?:string;favoriteVendorIds:string[];onToggleFavorite:(vendorId:string)=>void;onQuery:(value:string)=>void;onSearch:(term?:string)=>void;onOpen:(vendor:Vendor)=>void;onOpenProduct:(vendor:Vendor,productId:string)=>void;onRetry:()=>void};
 type HomeListRow=
   |{key:string;type:'hero'}
   |{key:string;type:'search'}
@@ -79,16 +79,16 @@ function travelText(vendor:Vendor,userLocation:UserLocation|null){
   return km===null?`${eta} · distance unavailable`:`${eta} · about ${km.toFixed(1)} km`;
 }
 
-export default function HomeScreen({vendors,userLocation,popularProducts,popularLoading,popularError,loading,error,query,dark,customerName,favoriteVendorIds,onToggleFavorite,onQuery,onSearch,onOpen,onRetry}:Props){
+export default function HomeScreen({vendors,userLocation,popularProducts,popularLoading,popularError,loading,error,query,dark,customerName,favoriteVendorIds,onToggleFavorite,onQuery,onSearch,onOpen,onOpenProduct,onRetry}:Props){
   const c=customerPalette(dark?darkColors:lightColors);
   const s=styles(c);
   const {width:screenWidth}=useWindowDimensions();
-  const featuredVendorWidth=Math.min(190,(screenWidth-customerSpace.lg*2-11)/2);
+  const featuredVendorWidth=Math.min(240,(screenWidth-customerSpace.lg*2-12)/2);
   const heroCardWidth=screenWidth-customerSpace.lg*2;
   const heroCardStride=heroCardWidth-20;
   const heroCarouselRef=useRef<ScrollView>(null);
   const heroIndexRef=useRef(0);
-  const [selectedCategory,setSelectedCategory]=useState<Category['name']|''>('');
+  const [selectedCategory,setSelectedCategory]=useState<Category['name']|''>('Restaurants');
   const [heroIndex,setHeroIndex]=useState(0);
   const featuredVendors=vendors.filter(vendor=>!vendor.demo||vendor.cuisine.toLowerCase().includes('restaurant')).slice(0,6);
   const hour=new Date().getHours();
@@ -118,9 +118,9 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
   };
 
   const rows:HomeListRow[]=[
-    {key:'hero',type:'hero'},
     {key:'search',type:'search'},
     {key:'categories',type:'categories'},
+    {key:'hero',type:'hero'},
     {key:'sections',type:'sections'},
     ...popularProducts.slice(0,12).map(entry=>({key:`popular:${entry.vendor.id}:${entry.product.id}`,type:'popular' as const,entry})),
     ...(popularError&&popularProducts.length?[{key:'popular-error' as const,type:'popular-error' as const}]:[]),
@@ -136,34 +136,37 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
     keyboardShouldPersistTaps="handled"
     refreshing={loading}
     onRefresh={onRetry}
-    stickyHeaderIndices={[1]}
+    stickyHeaderIndices={[0]}
     renderItem={({item})=>{
       if(item.type==='hero')return <View style={s.heroCarousel}>
         <ScrollView
           ref={heroCarouselRef}
           horizontal
-          contentContainerStyle={{paddingRight:20}}
+          contentContainerStyle={{paddingRight:heroCardStride}}
           snapToInterval={heroCardStride}
           snapToAlignment="start"
           showsHorizontalScrollIndicator={false}
           decelerationRate="fast"
           onMomentumScrollEnd={event=>{const next=Math.min(heroSlides.length-1,Math.max(0,Math.round(event.nativeEvent.contentOffset.x/heroCardStride)));heroIndexRef.current=next;setHeroIndex(next);}}
         >
-          {heroCarouselSlides.map((slide,index)=><View key={`${slide.art}-${index}`} style={[s.greetingRow,{width:heroCardStride-10,marginRight:10},heroColorways[index%heroColorways.length]]}>
-            <Text style={s.heroEyebrow}>{index===0?'WELCOME TO SMILE':index===1?'YOUR NEIGHBOURHOOD':'MADE FOR YOUR CRAVINGS'}</Text>
-            <Text style={s.greeting}>{slide.title}</Text>
-            <Text style={s.greetingPrompt}>{slide.body}</Text>
-          </View>)}
+          {heroCarouselSlides.map((slide,index)=>{
+            const slideIndex=index%heroSlides.length;
+            const slideColors=slideIndex===0?{backgroundColor:c.primary,text:c.onPrimary,eyebrow:c.accent,button:c.accent,buttonText:c.onAccent}:slideIndex===1?{backgroundColor:c.accent,text:c.onAccent,eyebrow:c.primaryDark,button:c.primaryDark,buttonText:c.onPrimary}:{backgroundColor:c.primarySoft,text:c.primaryDark,eyebrow:c.primary,button:c.primary,buttonText:c.onPrimary};
+            return <View key={`${slide.art}-${index}`} style={[s.greetingRow,{width:heroCardStride-10,marginRight:10,backgroundColor:slideColors.backgroundColor}]}>
+            <Text style={[s.heroEyebrow,{color:slideColors.eyebrow}]}>{index===0?'WELCOME TO SMILE':index===1?'YOUR NEIGHBOURHOOD':'MADE FOR YOUR CRAVINGS'}</Text>
+            <Text style={[s.greeting,{color:slideColors.text}]}>{slide.title}</Text>
+            {index<heroSlides.length&&<Pressable accessibilityRole="button" onPress={()=>onSearch()} style={[s.heroButton,{backgroundColor:slideColors.button}]}><Text style={[s.heroButtonText,{color:slideColors.buttonText}]}>{slideIndex===0?'Browse nearby':slideIndex===1?'See offers':'Explore now'}</Text></Pressable>}
+          </View>;})}
         </ScrollView>
         <View style={s.heroPagination}>{heroSlides.map((slide,index)=><Pressable key={slide.art} accessibilityRole="button" accessibilityLabel={`Show hero card ${index+1}`} accessibilityState={{selected:heroIndex===index}} onPress={()=>{heroIndexRef.current=index;setHeroIndex(index);heroCarouselRef.current?.scrollTo({x:index*heroCardStride,animated:true});}} style={s.heroProgressHit}><View style={[s.heroProgressMark,heroIndex===index&&s.heroProgressMarkActive]}/></Pressable>)}</View>
       </View>;
 
       if(item.type==='search')return <View style={s.searchStickyWrapper}>
-        <View style={s.searchRow}>
-          <Ionicons name="search-outline" size={19} color={c.muted}/>
-          <TextInput value={query} onChangeText={(value:string)=>{setSelectedCategory('');onQuery(value);}} onSubmitEditing={search} returnKeyType="search" placeholder="Search for restaurants, stores..." placeholderTextColor={c.muted} style={s.searchInput}/>
+        <View style={s.searchControls}><View style={s.searchRow}>
+          <Ionicons name="search-outline" size={20} color={c.muted}/>
+          <TextInput value={query} onChangeText={(value:string)=>{setSelectedCategory('');onQuery(value);}} onSubmitEditing={search} returnKeyType="search" placeholder="Search kitchens, dishes, stores" placeholderTextColor={c.muted} style={s.searchInput}/>
           {!!query&&<Pressable accessibilityRole="button" accessibilityLabel="Clear search" onPress={()=>{setSelectedCategory('');onQuery('');}} hitSlop={8}><Ionicons name="close" size={19} color={c.muted}/></Pressable>}
-        </View>
+        </View><Pressable accessibilityRole="button" accessibilityLabel="Open filters" onPress={()=>onSearch()} style={s.filterButton}><Ionicons name="options-outline" size={21} color={c.onPrimary}/></Pressable></View>
       </View>;
 
       if(item.type==='categories')return <View style={s.quickCategories}>
@@ -172,7 +175,7 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
           const label=category.name==='Restaurants'?'Food':category.name;
           return <Pressable key={category.name} accessibilityRole="button" accessibilityState={{selected}} onPress={()=>selectCategory(category)} style={s.quickCategory}>
             <View style={[s.quickCategoryIcon,selected&&s.quickCategoryIconSelected]}>
-              <MaterialCommunityIcons name={category.icon} size={22} color={c.primary}/>
+              <MaterialCommunityIcons name={category.icon} size={25} color={selected?c.surface:c.primary}/>
             </View>
             <Text style={[s.quickCategoryText,selected&&s.categoryTextSelected]} numberOfLines={1}>{label}</Text>
           </Pressable>;
@@ -187,16 +190,17 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
               <View style={s.featuredImageWrap}>
                 <SafeItemImage storeImage={vendor.image} style={s.featuredImage} fallbackStyle={s.imageFallback} iconColor={c.primary} iconSize={25}/>
                 <View style={s.ratingBadge}><Ionicons name="star" size={11} color={c.accent}/><Text style={s.ratingText}>{vendor.rating?.toFixed(1)??'New'}</Text></View>
+                <Pressable accessibilityRole="button" accessibilityLabel={`${favoriteVendorIds.includes(vendor.id)?'Remove':'Add'} ${vendor.name} ${favoriteVendorIds.includes(vendor.id)?'from':'to'} favourites`} onPress={event=>{event.stopPropagation();onToggleFavorite(vendor.id);}} style={s.favoriteButton}><Ionicons name={favoriteVendorIds.includes(vendor.id)?'heart':'heart-outline'} size={17} color={favoriteVendorIds.includes(vendor.id)?c.danger:c.ink}/></Pressable>
               </View>
               <View style={s.featuredDetails}>
                 <Text numberOfLines={1} style={s.vendorTitle}>{vendor.name}</Text>
-                <Text numberOfLines={1} style={s.meta}>{vendor.eta} · {money(vendor.fee*100)}</Text>
+                <Text numberOfLines={1} style={s.meta}>{money(vendor.fee*100)} delivery</Text>
               </View>
             </Pressable>)}
           </ScrollView>
         </View>}
 
-        <View style={s.section}>
+        <View style={[s.section,s.popularSection]}>
           <View style={s.sectionHeading}><View><Text style={s.sectionTitle}>Popular near you</Text><Text style={s.sectionSubtitle}>Dishes people are enjoying</Text></View><Pressable accessibilityRole="button" onPress={()=>onSearch()} hitSlop={8}><Text style={s.seeAll}>See all</Text></Pressable></View>
           {popularLoading&&!popularProducts.length?<ActivityIndicator color={c.primary} style={s.loader}/>
           :popularProducts.length===0?(popularError?<View style={s.inlineState}><Ionicons name="alert-circle-outline" size={19} color={c.danger}/><Text style={s.inlineStateText}>{popularError}</Text></View>
@@ -207,6 +211,7 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
       if(item.type==='popular')return <Pressable accessibilityRole="button" accessibilityHint={`Browse ${item.entry.vendor.name}'s menu`} onPress={()=>onOpen(item.entry.vendor)} style={s.popularCard}>
         <SafeItemImage productImage={item.entry.product.imageUrl} storeImage={item.entry.vendor.image} style={s.popularImage} fallbackStyle={s.popularFallback} iconColor={c.primary} iconSize={24}/>
         <View style={s.popularDetails}><Text numberOfLines={1} style={s.popularName}>{item.entry.product.name}</Text><Text numberOfLines={1} style={s.popularVendor}>{item.entry.vendor.name}</Text><Text style={s.popularPrice}>{money(item.entry.product.priceMinor)}</Text></View>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Choose ${item.entry.product.name}`} onPress={event=>{event.stopPropagation();onOpenProduct(item.entry.vendor,item.entry.product.id);}} style={s.popularAdd}><Ionicons name="add" size={24} color={c.onPrimary}/></Pressable>
       </Pressable>;
 
       if(item.type==='popular-error')return <Text style={s.softError}>{popularError}</Text>;
@@ -249,24 +254,28 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
 
 const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   listView:{flex:1,backgroundColor:c.canvas},
-  list:{paddingBottom:customerSpace.lg,backgroundColor:c.canvas},
-  heroCarousel:{marginHorizontal:customerSpace.lg,marginTop:customerSpace.xs,marginBottom:customerSpace.sm},
-  greetingRow:{height:128,flexDirection:'column',alignItems:'flex-start',justifyContent:'center',paddingHorizontal:20,paddingVertical:14,marginTop:0,marginBottom:0,borderRadius:customerRadius.lg,overflow:'hidden'},
-  heroEyebrow:{fontSize:9,lineHeight:13,fontWeight:'900',letterSpacing:1.35,color:'rgba(255,255,255,.82)',marginBottom:9},
+  list:{paddingBottom:customerSpace.lg,backgroundColor:c.canvas,gap:customerSpace.section},
+  heroCarousel:{marginHorizontal:customerSpace.lg,marginTop:0,marginBottom:0},
+  greetingRow:{height:170,flexDirection:'column',alignItems:'flex-start',justifyContent:'center',paddingHorizontal:22,paddingVertical:14,marginTop:0,marginBottom:0,borderRadius:customerRadius.xl,overflow:'hidden'},
+  heroEyebrow:{fontSize:9,lineHeight:13,fontWeight:'900',letterSpacing:1.35,color:'rgba(255,255,255,.82)',marginBottom:6},
   greetingCopy:{flex:1,minWidth:0,paddingRight:customerSpace.sm,justifyContent:'center'},
-  greeting:{fontSize:25,lineHeight:29,fontWeight:'900',letterSpacing:-.85,color:'#ffffff'},
-  greetingPrompt:{fontSize:13,lineHeight:19,fontWeight:'600',letterSpacing:.05,color:'#ffffff',marginTop:9,opacity:.96},
+  greeting:{fontSize:24,lineHeight:28,fontWeight:'800',letterSpacing:-.6},
+  greetingPrompt:{fontSize:13,lineHeight:19,fontWeight:'600',letterSpacing:.05,marginTop:7,opacity:.96},
+  heroButton:{minHeight:40,paddingHorizontal:19,justifyContent:'center',alignItems:'center',borderRadius:customerRadius.pill,marginTop:11},
+  heroButtonText:{fontSize:13,fontWeight:'800'},
   heroPagination:{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:5,marginTop:8},
   heroProgressHit:{minWidth:12,minHeight:14,alignItems:'center',justifyContent:'center'},
   heroProgressMark:{width:4,height:4,borderRadius:2,backgroundColor:'#b9c2c2'},
-  heroProgressMarkActive:{width:12,height:3,borderRadius:2,backgroundColor:'#087f8c'},
-  searchStickyWrapper:{paddingTop:customerSpace.xs,paddingBottom:customerSpace.sm,backgroundColor:c.canvas},
-  searchRow:{minHeight:48,flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,marginHorizontal:customerSpace.lg,borderRadius:customerRadius.pill,backgroundColor:'#f1f1f1'},
-  searchInput:{flex:1,minWidth:0,height:48,fontSize:12,color:c.ink},
-  quickCategories:{flexDirection:'row',justifyContent:'space-between',paddingHorizontal:customerSpace.lg,paddingTop:customerSpace.xs,paddingBottom:customerSpace.xs},
-  quickCategory:{width:'23%',alignItems:'center',gap:5},
-  quickCategoryIcon:{width:50,height:50,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.pill,backgroundColor:'#e5f1f1'},
-  quickCategoryIconSelected:{borderColor:c.primary,borderWidth:1},
+  heroProgressMarkActive:{width:12,height:3,borderRadius:2,backgroundColor:c.primary},
+  searchStickyWrapper:{paddingHorizontal:customerSpace.lg,paddingTop:customerSpace.xs,paddingBottom:customerSpace.xs,backgroundColor:c.canvas},
+  searchControls:{flexDirection:'row',alignItems:'center',gap:10},
+  searchRow:{height:50,flex:1,flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:14,borderRadius:16,borderWidth:1,borderColor:c.border,backgroundColor:c.surface},
+  searchInput:{flex:1,minWidth:0,height:48,fontSize:13,color:c.ink},
+  filterButton:{width:50,height:50,alignItems:'center',justifyContent:'center',borderRadius:16,backgroundColor:c.primary},
+  quickCategories:{flexDirection:'row',justifyContent:'space-between',paddingHorizontal:customerSpace.lg,paddingTop:0,paddingBottom:0},
+  quickCategory:{width:'23%',alignItems:'center',gap:8},
+  quickCategoryIcon:{width:56,height:56,alignItems:'center',justifyContent:'center',borderRadius:18,borderWidth:1,borderColor:c.border,backgroundColor:c.surface},
+  quickCategoryIconSelected:{borderColor:c.primary,backgroundColor:c.primary},
   quickCategoryText:{fontSize:10,fontWeight:'700',color:c.ink,textAlign:'center'},
   categoryGrid:{flexDirection:'row',flexWrap:'wrap',justifyContent:'space-between',rowGap:9,marginTop:customerSpace.md},
   category:{width:'23%',minHeight:67,alignItems:'center',justifyContent:'center',gap:5,paddingHorizontal:4,borderWidth:1,borderColor:c.border,borderRadius:customerRadius.md,backgroundColor:c.surface},
@@ -274,7 +283,8 @@ const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   categoryText:{fontSize:9,fontWeight:'700',color:c.ink,textAlign:'center'},
   categoryTextSelected:{color:c.primary,fontWeight:'900'},
   exploreSection:{paddingHorizontal:customerSpace.lg,marginTop:customerSpace.xl},
-  section:{marginTop:customerSpace.sm},
+  section:{marginTop:0},
+  popularSection:{marginTop:customerSpace.section},
   sectionHeading:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10,paddingHorizontal:customerSpace.lg,marginBottom:customerSpace.md},
   sectionHeadingList:{flexDirection:'row',alignItems:'flex-end',justifyContent:'space-between',gap:8,paddingHorizontal:customerSpace.lg,paddingTop:customerSpace.xl,paddingBottom:customerSpace.sm},
   sectionTitle:{fontSize:17,lineHeight:22,fontWeight:'900',letterSpacing:-.4,color:c.ink},
@@ -282,24 +292,25 @@ const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   seeAll:{fontSize:12,fontWeight:'800',color:c.primary},
   featuredList:{paddingHorizontal:customerSpace.lg,gap:11},
   featuredCard:{overflow:'hidden',borderWidth:1,borderColor:c.border,borderRadius:customerRadius.md,backgroundColor:c.surface},
-  featuredImageWrap:{height:104,position:'relative',backgroundColor:c.surfaceAlt},
+  featuredImageWrap:{height:124,position:'relative',backgroundColor:c.surfaceAlt},
   featuredImage:{width:'100%',height:'100%',backgroundColor:c.surfaceAlt},
   imageFallback:{width:'100%',height:'100%',alignItems:'center',justifyContent:'center',backgroundColor:c.primarySoft},
-  featuredDetails:{paddingHorizontal:9,paddingTop:7,paddingBottom:8},
-  ratingBadge:{position:'absolute',right:6,bottom:6,flexDirection:'row',alignItems:'center',gap:3,paddingHorizontal:6,paddingVertical:3,borderRadius:customerRadius.sm,backgroundColor:c.surface},
+  featuredDetails:{paddingHorizontal:12,paddingTop:10,paddingBottom:12},
+  ratingBadge:{position:'absolute',left:8,bottom:8,flexDirection:'row',alignItems:'center',gap:3,paddingHorizontal:7,paddingVertical:4,borderRadius:customerRadius.pill,backgroundColor:c.surface},
+  favoriteButton:{position:'absolute',right:8,top:8,width:34,height:34,alignItems:'center',justifyContent:'center',borderRadius:17,backgroundColor:c.surface},
   vendorTitleRow:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},
   vendorTitle:{flex:1,fontSize:14,lineHeight:19,fontWeight:'800',color:c.ink},
   rating:{flexDirection:'row',alignItems:'center',gap:3},
   ratingText:{fontSize:10,fontWeight:'800',color:c.ink},
   meta:{fontSize:10,lineHeight:15,color:c.muted,marginTop:4},
   deliveryMeta:{fontSize:10,lineHeight:15,fontWeight:'700',color:c.primary,marginTop:5},
-  popularCard:{overflow:'hidden',marginHorizontal:customerSpace.lg,marginBottom:10,borderWidth:1,borderColor:c.border,borderRadius:customerRadius.md,backgroundColor:c.surface},
-  popularImage:{width:'100%',height:200,backgroundColor:c.surfaceAlt},
-  popularFallback:{width:'100%',height:200,alignItems:'center',justifyContent:'center',backgroundColor:c.primarySoft},
-  popularDetails:{padding:12},
-  popularName:{fontSize:14,lineHeight:19,fontWeight:'800',color:c.ink},
-  popularVendor:{fontSize:12,lineHeight:17,color:c.muted,marginTop:4},
-  popularPrice:{fontSize:13,lineHeight:18,fontWeight:'900',color:c.primary,marginTop:8},
+  popularCard:{minHeight:108,flexDirection:'row',alignItems:'center',gap:11,overflow:'hidden',marginHorizontal:customerSpace.lg,marginBottom:0,padding:10,borderWidth:1,borderColor:c.border,borderRadius:customerRadius.md,backgroundColor:c.surface},
+  popularImage:{width:82,height:82,borderRadius:customerRadius.sm,backgroundColor:c.surfaceAlt},
+  popularFallback:{width:82,height:82,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.sm,backgroundColor:c.primarySoft},
+  popularDetails:{flex:1,minWidth:0,paddingVertical:5},
+  popularName:{fontSize:13,lineHeight:17,fontWeight:'800',color:c.ink},
+  popularVendor:{fontSize:11,lineHeight:15,color:c.muted,marginTop:3},
+  popularPrice:{fontSize:15,lineHeight:18,fontWeight:'900',color:c.primary,marginTop:5},
   inlineState:{flexDirection:'row',alignItems:'center',gap:9,padding:14,marginHorizontal:customerSpace.lg,borderRadius:customerRadius.md,backgroundColor:c.surfaceAlt},
   inlineStateText:{flex:1,fontSize:11,lineHeight:16,color:c.muted},
   softError:{fontSize:10,lineHeight:15,color:c.danger,marginHorizontal:customerSpace.lg,marginTop:8},
@@ -318,12 +329,8 @@ const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   stateTitle:{fontSize:14,lineHeight:19,fontWeight:'800',color:c.ink,marginTop:10},
   stateText:{fontSize:11,lineHeight:17,color:c.muted,textAlign:'center',marginTop:4},
   retry:{minHeight:40,justifyContent:'center',paddingHorizontal:16,borderRadius:customerRadius.sm,backgroundColor:c.primary,marginTop:12},
-  retryText:{fontSize:11,fontWeight:'800',color:'white'},
+  retryText:{fontSize:11,fontWeight:'800',color:c.onPrimary},
+  popularAdd:{width:42,height:42,alignItems:'center',justifyContent:'center',borderRadius:21,backgroundColor:c.primary},
   footer:{height:18},
 });
 
-const heroColorways=[
-  {backgroundColor:'#ef5b3f'},
-  {backgroundColor:'#7148c6'},
-  {backgroundColor:'#087f8c'},
-] as const;

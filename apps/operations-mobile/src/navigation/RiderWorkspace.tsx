@@ -43,7 +43,6 @@ export default function RiderWorkspace(p: Props) {
   const tabHistory=useRef<RiderTab[]>([]);
   const navigateToTab=(next:RiderTab)=>{if(next===tab)return;if(next==='home')tabHistory.current=[];else tabHistory.current=[...tabHistory.current.slice(-19),tab];setTab(next);};
   const [notificationsOpen,setNotificationsOpen]=useState(false);
-  const [orderView, setOrderView] = useState<'new' | 'ongoing'>('new');
   const [chatDeliveryId,setChatDeliveryId]=useState<string|null>(null);
   const [previewAvailable,setPreviewAvailable]=useState(false);
   const c = p.colors; const s = styles(c);const dashboard=dashboardStyles(c);
@@ -80,21 +79,17 @@ export default function RiderWorkspace(p: Props) {
       </Pressable>
     </View>;
   }
-  const orderPanelEmpty=orderView==='new'?(!approved||!p.profile?.available||!p.offers.length):active.length===0;
-  const renderNewOrders=()=>approved&&p.profile?.available&&p.offers.length?p.offers.map(offer=><OfferCard key={offer.id} offer={offer} busy={p.busy===offer.id} dark={c.isDark} colors={c} onAccept={p.onAccept} onReject={p.onReject}/>):approved&&p.profile?.available?<SearchingForOrders c={c}/>:<MotorbikeEmpty message="No new orders" c={c}/>;
   return <View style={s.flex}>
     {tab==='home'&&<RiderHomeHeader name={p.name} online={online} disabled={approved&&p.busy==='availability'} unreadCount={p.unreadNotifications} colors={c} onNotifications={()=>setNotificationsOpen(true)} onTheme={p.onTheme} onAvailability={()=>approved?p.onAvailability(!online):setPreviewAvailable(value=>!value)}/>}
     {tab==='offers'&&<View style={s.fixedHeading}><Heading eyebrow="DELIVERY OPPORTUNITIES" title="Offers" body="Offers sent to eligible riders nearby." c={c}/></View>}
     <View style={s.flex}>
       {tab==='home'&&<ScrollView contentContainerStyle={s.homeContent}>
-        <RiderDashboardSnapshot activeCount={active.length} offerCount={p.offers.length} deliveryCount={p.deliveries.length} loading={p.loading} onRefresh={p.onReload} colors={c}/>
         {p.notice?<Text style={s.notice}>{p.notice}</Text>:null}
         {p.locationPermissionNeeded?<LocationPermissionNote message={p.locationMessage} onOpenSettings={p.onOpenSettings} c={c}/>:null}
         {p.error?<OrderSectionNote text={p.error} c={c} error/>:null}
-        <View style={[s.orderSwitcher,dashboard.orderSwitcher]} accessibilityRole="tablist"><Pressable accessibilityRole="tab" accessibilityState={{selected:orderView==='new'}} onPress={()=>setOrderView('new')} style={[s.orderTab,dashboard.orderTab,orderView==='new'&&dashboard.orderTabActive]}><Text style={[s.orderTabText,dashboard.orderTabText,orderView==='new'&&dashboard.orderTabTextActive]}>New orders</Text></Pressable><Pressable accessibilityRole="tab" accessibilityState={{selected:orderView==='ongoing'}} onPress={()=>setOrderView('ongoing')} style={[s.orderTab,dashboard.orderTab,orderView==='ongoing'&&dashboard.orderTabActive]}><Text style={[s.orderTabText,dashboard.orderTabText,orderView==='ongoing'&&dashboard.orderTabTextActive]}>Ongoing orders</Text></Pressable></View>
-        {orderView==='new'?<View style={[s.orderPanel,orderPanelEmpty&&s.emptyOrderPanel]}>{approved&&p.loading?<ActivityIndicator style={s.orderLoader} color={c.green}/>:!online?<MotorbikeEmpty message="No new orders" c={c}/>:renderNewOrders()}</View>:<View style={[s.orderPanel,orderPanelEmpty&&s.emptyOrderPanel]}>{approved&&p.loading&&!p.deliveries.length?<ActivityIndicator style={s.orderLoader} color={c.green}/>:active.length?active.map(delivery=><OngoingOrderCard key={delivery.id} delivery={delivery} token={p.token} colors={c} busy={p.busy===delivery.id} completionCode={p.completionCodes[delivery.id]??''} onCompletionCode={value=>p.onCode(delivery.id,value.replace(/\D/g,'').slice(0,6))} onComplete={()=>p.onComplete(delivery)} onRefresh={p.onReload} onCancel={(reason,details)=>p.onCancel(delivery.id,reason,details)} onMessageCustomer={()=>setChatDeliveryId(delivery.id)}/>):<MotorbikeEmpty message="No ongoing order" c={c} deliveryIllustration/>}</View>}
+        <View style={dashboard.homePrompt}><View style={dashboard.promptIcon}><Ionicons name="bicycle-outline" size={25} color={c.green}/></View><Text style={dashboard.promptTitle}>{online?'You’re ready to ride':'You’re offline'}</Text><Text style={dashboard.promptBody}>{online?'Check Offers for nearby delivery requests.':'Go live when you’re ready to receive delivery requests.'}</Text><Pressable accessibilityRole="button" onPress={()=>navigateToTab('offers')} style={dashboard.promptAction}><Text style={dashboard.promptActionText}>View delivery offers</Text><Ionicons name="arrow-forward" size={16} color="white"/></Pressable></View>
       </ScrollView>}
-      {tab==='offers'&&<ScrollView contentContainerStyle={s.content}>{p.notice?<Text style={s.notice}>{p.notice}</Text>:null}{p.locationPermissionNeeded?<LocationPermissionNote message={p.locationMessage} onOpenSettings={p.onOpenSettings} c={c}/>:null}{p.error?<OrderSectionNote text={p.error} c={c} error/>:null}{!online?<Empty title="You're offline" body="Go online to receive available offers." c={c}/>:approved&&p.loading?<ActivityIndicator style={s.loader} color={c.green}/>:approved&&p.offers.length?p.offers.map(offer=><OfferCard key={offer.id} offer={offer} busy={p.busy===offer.id} dark={c.isDark} colors={c} onAccept={p.onAccept} onReject={p.onReject}/>):approved?<SearchingForOrders c={c}/>:<Empty title="No new orders" body="New delivery offers will appear here when available." c={c}/>}</ScrollView>}
+      {tab==='offers'&&<ScrollView contentContainerStyle={s.content}><RiderDeliverySnapshot activeCount={active.length} offerCount={p.offers.length} deliveryCount={p.deliveries.length} loading={p.loading} onRefresh={p.onReload} colors={c}/>{p.notice?<Text style={s.notice}>{p.notice}</Text>:null}{p.locationPermissionNeeded?<LocationPermissionNote message={p.locationMessage} onOpenSettings={p.onOpenSettings} c={c}/>:null}{p.error?<OrderSectionNote text={p.error} c={c} error/>:null}{!online?<Empty title="You're offline" body="Go online to receive available offers." c={c}/>:approved&&p.loading?<ActivityIndicator style={s.loader} color={c.green}/>:approved&&p.offers.length?p.offers.map(offer=><OfferCard key={offer.id} offer={offer} busy={p.busy===offer.id} dark={c.isDark} colors={c} onAccept={p.onAccept} onReject={p.onReject}/>):approved?<SearchingForOrders c={c}/>:<Empty title="No new orders" body="New delivery offers will appear here when available." c={c}/>}</ScrollView>}
       {tab==='deliveries'&&<RiderDeliverySummary deliveries={approved?p.deliveries:[]} loading={approved&&p.loading} error={approved?p.error:''} colors={c} onRetry={p.onReload}/>}
       {tab==='wallet'&&<RiderWalletScreen token={p.token} colors={c}/>}
       {tab==='account'&&<RiderProfileScreen token={p.token} user={p.user} colors={c} dark={c.isDark} busy={p.busy} autoRefresh={p.autoRefresh} newsletter={p.newsletter} status={status} applicationError={p.applicationError} applicationNotice={p.applicationNotice} profileImageUrl={p.profile?.profileImageUrl} vehicleType={p.vehicleType} serviceArea={p.serviceArea} termsAccepted={p.termsAccepted} riderApplication={p.riderApplication} onRiderApplicationChange={p.onRiderApplicationChange} locationSharing={p.locationSharing} onTheme={p.onTheme} onAutoRefresh={p.onAutoRefresh} onNewsletter={p.onNewsletter} onSignOut={p.onSignOut} onAccountDeleted={p.onAccountDeleted} onVehicle={p.onVehicle} onArea={p.onArea} onTerms={p.onTerms} onApply={p.onApply} onProfileSaved={p.onProfileSaved}/>}
@@ -139,25 +134,27 @@ function RiderHomeHeader({name,online,disabled,unreadCount,colors,onNotification
   </View>;
 }
 
-function RiderDashboardSnapshot({activeCount,offerCount,deliveryCount,loading,onRefresh,colors}:{activeCount:number;offerCount:number;deliveryCount:number;loading:boolean;onRefresh:()=>void;colors:AppColors}){
+function RiderDeliverySnapshot({activeCount,offerCount,deliveryCount,loading,onRefresh,colors}:{activeCount:number;offerCount:number;deliveryCount:number;loading:boolean;onRefresh:()=>void;colors:AppColors}){
   const s=dashboardStyles(colors);
   return <View style={s.snapshot}>
     <View style={s.snapshotHeading}>
       <View style={s.snapshotCopy}>
-        <Text style={s.snapshotEyebrow}>DELIVERY SNAPSHOT</Text>
-        <Text style={s.snapshotTitle}>Your shift at a glance</Text>
+        <Text style={s.snapshotEyebrow}>YOUR SHIFT</Text>
+        <Text style={s.snapshotTitle}>Delivery snapshot</Text>
       </View>
       <Pressable accessibilityRole="button" accessibilityLabel="Refresh rider dashboard" disabled={loading} onPress={onRefresh} style={s.refreshButton}>
         {loading?<ActivityIndicator size="small" color={colors.green}/>:<Ionicons name="refresh-outline" size={18} color={colors.green}/>}
       </Pressable>
     </View>
-    <View style={s.quickStats}>
-      <QuickStat label="ACTIVE" value={activeCount} c={colors}/>
-      <QuickStat label="OFFERS" value={offerCount} c={colors}/>
-      <QuickStat label="DELIVERIES" value={deliveryCount} c={colors}/>
+    <View style={s.snapshotStats}>
+      <SnapshotStat label="Active" value={activeCount} c={colors}/><View style={s.snapshotDivider}/>
+      <SnapshotStat label="Offers" value={offerCount} c={colors}/><View style={s.snapshotDivider}/>
+      <SnapshotStat label="Delivered" value={deliveryCount} c={colors}/>
     </View>
   </View>;
 }
+
+function SnapshotStat({label,value,c}:{label:string;value:number;c:AppColors}){const s=dashboardStyles(c);return <View style={s.snapshotStat}><Text style={s.snapshotValue}>{value}</Text><Text style={s.snapshotLabel}>{label}</Text></View>;}
 
 function OngoingOrderCard({delivery,token,colors,busy,completionCode,onCompletionCode,onComplete,onRefresh,onCancel,onMessageCustomer}:{delivery:RiderDelivery;token:string;colors:AppColors;busy:boolean;completionCode:string;onCompletionCode:(value:string)=>void;onComplete:()=>void;onRefresh:()=>void;onCancel:(reason:CancellationReason,details:string)=>void;onMessageCustomer:()=>void}){
   const insets=useSafeAreaInsets();
@@ -226,6 +223,12 @@ function QuickStat({ label, value, c }: { label: string; value: number; c: AppCo
   </View>;
 }
 const dashboardStyles=(c:AppColors)=>StyleSheet.create({
+  homePrompt:{alignItems:'flex-start',gap:9,padding:18,borderRadius:14,backgroundColor:c.card,borderWidth:1,borderColor:c.line,marginTop:8},
+  promptIcon:{width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:13,backgroundColor:c.cream},
+  promptTitle:{fontSize:18,fontWeight:'900',color:c.ink},
+  promptBody:{fontSize:12,lineHeight:18,color:c.muted},
+  promptAction:{minHeight:42,alignSelf:'stretch',marginTop:4,paddingHorizontal:13,flexDirection:'row',alignItems:'center',justifyContent:'space-between',borderRadius:10,backgroundColor:c.green},
+  promptActionText:{fontSize:12,fontWeight:'900',color:'white'},
   homeHeader:{paddingHorizontal:16,paddingTop:10,paddingBottom:12,gap:11,backgroundColor:c.paper,borderBottomWidth:1,borderBottomColor:c.line},
   homeHeaderTop:{flexDirection:'row',alignItems:'center',gap:10},
   riderMark:{width:42,height:42,alignItems:'center',justifyContent:'center',borderRadius:14,backgroundColor:c.mint},
@@ -240,12 +243,17 @@ const dashboardStyles=(c:AppColors)=>StyleSheet.create({
   liveDescription:{color:c.muted,fontSize:10,fontWeight:'600'},
   liveState:{color:c.muted,fontSize:8,fontWeight:'900',letterSpacing:.8},
   liveStateOn:{color:c.green},
-  snapshot:{padding:16,borderWidth:0,borderRadius:10,backgroundColor:c.card,gap:12},
+  snapshot:{padding:13,borderWidth:1,borderColor:c.line,borderRadius:12,backgroundColor:c.card,gap:10},
   snapshotHeading:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},
   snapshotCopy:{flex:1,gap:3},
   snapshotEyebrow:{color:c.green,fontSize:8,fontWeight:'900',letterSpacing:1},
   snapshotTitle:{color:c.ink,fontSize:14,fontWeight:'900'},
-  refreshButton:{width:36,height:36,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:c.line,borderRadius:12,backgroundColor:c.paper},
+  refreshButton:{width:32,height:32,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:c.line,borderRadius:10,backgroundColor:c.paper},
+  snapshotStats:{flexDirection:'row',alignItems:'center',justifyContent:'space-around',paddingTop:9,borderTopWidth:1,borderTopColor:c.line},
+  snapshotStat:{flex:1,alignItems:'center',gap:2},
+  snapshotValue:{fontSize:18,fontWeight:'900',color:c.ink},
+  snapshotLabel:{fontSize:10,fontWeight:'700',color:c.muted},
+  snapshotDivider:{width:1,height:26,backgroundColor:c.line},
   quickStats:{flexDirection:'row',gap:8},
   quickStat:{flex:1,minWidth:0,minHeight:72,alignItems:'center',justifyContent:'center',gap:3,padding:8,borderRadius:10,backgroundColor:c.cream},
   quickStatIcon:{width:26,height:26,alignItems:'center',justifyContent:'center',borderRadius:9,backgroundColor:c.mint},

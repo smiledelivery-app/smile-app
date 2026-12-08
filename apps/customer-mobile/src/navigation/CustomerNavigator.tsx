@@ -500,10 +500,9 @@ export default function App(){
   const statusBarBackground=brandStatusBar?palette.primary:palette.canvas;
   return <SafeAreaView edges={screen==='account'?['right','bottom','left']:menuStatusBar?['right','bottom','left']:['top','right','bottom','left']} style={[styles.safe,menuStatusBar&&{backgroundColor:'transparent'},brandStatusBar&&{backgroundColor:statusBarBackground}]}><StatusBar barStyle={brandStatusBar||isDark||menuStatusBar?'light-content':'dark-content'} backgroundColor={menuStatusBar?'transparent':statusBarBackground} translucent={menuStatusBar}/>{screen==='home'&&<View style={styles.header}>
     <View style={{flex:1,minWidth:0}}>
-      <Pressable accessibilityRole="button" accessibilityLabel="Choose delivery location" style={styles.locationRow} onPress={()=>setAddressPicker(true)}>
-        <Ionicons name="location-outline" size={18} color={palette.primary}/>
-        <Text numberOfLines={1} style={styles.locationName}>{selectedAddress?.label??'Choose your location'}</Text>
-        <Ionicons name="chevron-down" size={16} color={palette.primary}/>
+      <Pressable accessibilityRole="button" accessibilityLabel="Choose delivery location" style={styles.locationBlock} onPress={()=>setAddressPicker(true)}>
+        <Text style={styles.deliverTo}>Deliver to</Text>
+        <View style={styles.locationRow}><Ionicons name="location-outline" size={20} color={palette.primary}/><Text numberOfLines={1} style={styles.locationName}>{selectedAddress?.label??'Choose your location'}</Text><Ionicons name="chevron-down" size={16} color={palette.ink}/></View>
       </Pressable>
     </View>
     <View style={{flexDirection:'row',alignItems:'center',marginLeft:8}}>
@@ -512,7 +511,7 @@ export default function App(){
       </Pressable>
     </View>
   </View>}
-    {screen==='home'&&<HomeScreen vendors={vendors} userLocation={homeLocation} popularProducts={popularProducts} popularLoading={popularLoading} popularError={popularError} loading={loading} error={error} query={query} dark={isDark} customerName={profileSession.user.name==='Guest'?undefined:profileSession.user.name.split(/\s+/)[0]} favoriteVendorIds={favoriteVendorIds} onToggleFavorite={toggleFavorite} onQuery={setQuery} onSearch={(term)=>{const searchTerm=term??query;recordRecentSearch(searchTerm);setScreen('search');void loadVendors(searchTerm);}} onOpen={openVendor} onRetry={()=>void loadVendors(query)}/>}
+    {screen==='home'&&<HomeScreen vendors={vendors} userLocation={homeLocation} popularProducts={popularProducts} popularLoading={popularLoading} popularError={popularError} loading={loading} error={error} query={query} dark={isDark} customerName={profileSession.user.name==='Guest'?undefined:profileSession.user.name.split(/\s+/)[0]} favoriteVendorIds={favoriteVendorIds} onToggleFavorite={toggleFavorite} onQuery={setQuery} onSearch={(term)=>{const searchTerm=term??query;recordRecentSearch(searchTerm);setScreen('search');void loadVendors(searchTerm);}} onOpen={openVendor} onOpenProduct={(vendor,productId)=>void openVendor(vendor,productId)} onRetry={()=>void loadVendors(query)}/>}
     {screen==='search'&&<SearchScreen query={query} recentSearches={recentSearches} vendors={vendors} loading={loading&&vendors.length===0} error={error} dark={isDark} onQuery={setQuery} onSearch={(term)=>{const searchTerm=term??query;setQuery(searchTerm);recordRecentSearch(searchTerm);void loadVendors(searchTerm);}} onBack={goBack} onRecentSearch={term=>{setQuery(term);recordRecentSearch(term);void loadVendors(term);}} onClearRecent={clearRecentSearches} onOpen={openVendor} onRetry={()=>void loadVendors(query)}/> }
     {screen==='wallet'&&<WalletScreen token={token??null} demoMode={mobileEnv.demoMode} colors={colors} onBack={goBack} onSignIn={()=>setScreen('profile')} onHistory={()=>setScreen('wallet-activity')}/>}
     {screen==='menu'&&<VendorMenuScreen vendor={activeVendor} products={products} loading={loading&&products.length===0} error={error} dark={isDark} userLocation={homeLocation} favoriteVendor={!!activeVendor&&favoriteVendorIds.includes(activeVendor.id)} favoriteProductIds={favoriteProducts.filter(item=>item.vendor.id===activeVendor?.id).map(item=>item.id)} initialProductId={menuInitialProductId} cartCount={cart.reduce((n,l)=>n+l.quantity,0)} cartTotalMinor={subtotal} onOpenCart={()=>setCartVisible(true)} onBack={goBack} onRetry={()=>activeVendor&&setActiveVendor({...activeVendor})} onAdd={add} onToggleVendorFavorite={()=>activeVendor&&toggleFavorite(activeVendor.id)} onToggleProductFavorite={product=>activeVendor&&toggleProductFavorite(product,activeVendor)}/>}
@@ -557,10 +556,12 @@ const createStyles=(colors:AppColors)=>{
   const c=customerPalette(colors);
   return StyleSheet.create({
     safe:{flex:1,backgroundColor:c.canvas},
-    header:{minHeight:52,paddingHorizontal:16,backgroundColor:c.canvas,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
+    header:{minHeight:72,paddingHorizontal:16,paddingVertical:8,backgroundColor:c.canvas,flexDirection:'row',alignItems:'center',justifyContent:'space-between'},
+    locationBlock:{gap:3},
+    deliverTo:{fontSize:12,color:c.muted,fontWeight:'500'},
     locationRow:{flexDirection:'row',alignItems:'center',gap:6},
-    locationName:{fontSize:13,color:c.ink,fontWeight:'800',flexShrink:1},
-    notificationButton:{width:42,height:42,alignItems:'center',justifyContent:'center'},
+    locationName:{fontSize:16,color:c.ink,fontWeight:'800',flexShrink:1},
+    notificationButton:{width:44,height:44,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:c.border,borderRadius:22,backgroundColor:c.surface},
     notificationDot:{position:'absolute',right:5,top:3,width:8,height:8,borderRadius:4,backgroundColor:c.accent,borderWidth:1,borderColor:c.canvas},
   });
 };

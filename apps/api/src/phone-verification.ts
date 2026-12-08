@@ -97,7 +97,7 @@ type SendarResponse = { status?: boolean; data?: Array<{ message_id?: string; st
 
 async function sendSendarSmsVerification(phone: string, fetcher: typeof fetch, email?: string): Promise<PhoneVerificationResult> {
   const config = sendarSettings();
-  const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+  const code = randomInt(0, 10_000).toString().padStart(4, '0');
   let response: Response;
   try {
     response = await fetcher(`${config.apiUrl}/api/sms/send`, {
@@ -141,13 +141,13 @@ function configuredTestCode(): string | undefined {
   if (process.env.NODE_ENV === 'production') return undefined;
   const code = process.env.PHONE_VERIFICATION_TEST_CODE?.trim();
   if (!code) return undefined;
-  if (!/^\d{4,10}$/.test(code)) throw new PhoneVerificationError('PHONE_VERIFICATION_TEST_CODE must contain 4 to 10 digits.', 503);
+  if (!/^\d{4}$/.test(code)) throw new PhoneVerificationError('PHONE_VERIFICATION_TEST_CODE must contain exactly 4 digits.', 503);
   return code;
 }
 
 async function sendWhatsAppVerification(phone: string, fetcher: typeof fetch = fetch, email?: string): Promise<PhoneVerificationResult> {
   const config = whatsappSettings();
-  const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+  const code = randomInt(0, 10_000).toString().padStart(4, '0');
   let response: Response;
   try {
     response = await fetcher(`${config.baseUrl}/whatsapp/1/message/template`, {

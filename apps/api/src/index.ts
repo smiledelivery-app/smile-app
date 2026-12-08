@@ -776,7 +776,7 @@ app.post('/api/v1/auth/register/resend',async(req,res)=>{
 });
 
 app.post('/api/v1/auth/register/verify',async(req,res,next)=>{
-  const input=z.object({phone:z.string().trim().min(8).max(24),code:z.string().regex(/^\d{4,10}$/)}).safeParse(req.body);
+  const input=z.object({phone:z.string().trim().min(8).max(24),code:z.string().regex(/^\d{4}$/)}).safeParse(req.body);
   if(!input.success)return res.status(400).json({error:{code:'INVALID_VERIFICATION',message:'Enter the phone number and verification code.'}});
   const phone=phoneNumber(input.data.phone);if(!phone)return res.status(400).json({error:{code:'INVALID_PHONE',message:'Enter a valid phone number with a country code.'}});
   try{
@@ -860,7 +860,7 @@ app.post('/api/v1/auth/login/otp/request',async(req,res,next)=>{
 });
 
 app.post('/api/v1/auth/login/otp/verify',async(req,res,next)=>{
-  const input=z.object({identifier:loginIdentifierInput,code:z.string().regex(/^\d{4,10}$/)}).safeParse(req.body);
+  const input=z.object({identifier:loginIdentifierInput,code:z.string().regex(/^\d{4}$/)}).safeParse(req.body);
   if(!input.success)return res.status(400).json({error:{code:'INVALID_VERIFICATION',message:'Enter your account email or phone number and the verification code.'}});
   const identifier=parseLoginIdentifier(input.data.identifier);
   if(!identifier)return res.status(400).json({error:{code:'INVALID_INPUT',message:'Enter a valid email address or phone number.'}});
