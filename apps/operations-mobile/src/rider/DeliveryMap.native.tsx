@@ -22,7 +22,7 @@ const leafletDeliveryHtml = `<!doctype html>
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
       onerror="this.href='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css'">
-    <style>html,body,#map{height:100%;width:100%;margin:0;background:#f6f5f2}.leaflet-container{font-family:Arial,sans-serif}</style>
+    <style>html,body,#map{height:100%;width:100%;margin:0;background:#FFFFFF}.leaflet-container{font-family:Arial,sans-serif}</style>
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
       onerror="this.onerror=null;this.src='https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.js'"></script>
   </head>
@@ -70,7 +70,7 @@ const leafletDeliveryHtml = `<!doctype html>
           });
           if (data.coordinates && data.coordinates.length > 1) {
             const latlngs = data.coordinates.map(c => [c.latitude, c.longitude]);
-            line = L.polyline(latlngs, { color: '#00666f', weight: 5 }).addTo(map);
+            line = L.polyline(latlngs, { color: '#1E5B3A', weight: 5 }).addTo(map);
             latlngs.forEach(pt => boundsPoints.push(pt));
           }
           if (boundsPoints.length > 1) {
@@ -101,10 +101,10 @@ function GoogleDeliveryMapView({ region, mapPoints, coordinates, route, delivery
           key={`${index}-${point.latitude}-${point.longitude}`}
           coordinate={point}
           title={route ? index === 0 ? 'Rider location' : deliveryStatus === 'PICKED_UP' ? 'Customer drop-off' : vendorName : deliveryStatus === 'PICKED_UP' ? 'Customer drop-off' : vendorName}
-          pinColor={route && index === 0 ? '#00666f' : '#e87c59'}
+          pinColor={route && index === 0 ? '#1E5B3A' : '#e87c59'}
         />
       ))}
-      {coordinates.length > 1 && <Polyline coordinates={coordinates} strokeWidth={5} strokeColor="#00666f" />}
+      {coordinates.length > 1 && <Polyline coordinates={coordinates} strokeWidth={5} strokeColor="#1E5B3A" />}
     </MapView>
   );
 }
@@ -119,7 +119,7 @@ function LeafletDeliveryMapView({ mapPoints, coordinates, route, deliveryStatus,
     points: mapPoints.map((point, index) => ({
       ...point,
       title: route ? index === 0 ? 'Rider location' : deliveryStatus === 'PICKED_UP' ? 'Customer drop-off' : vendorName : deliveryStatus === 'PICKED_UP' ? 'Customer drop-off' : vendorName,
-      color: route && index === 0 ? '#00666f' : '#e87c59',
+      color: route && index === 0 ? '#1E5B3A' : '#e87c59',
     })),
     coordinates,
   }), [mapPoints, coordinates, route, deliveryStatus, vendorName]);

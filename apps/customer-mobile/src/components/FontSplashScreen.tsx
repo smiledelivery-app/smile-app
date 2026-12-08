@@ -36,21 +36,21 @@ export default function FontSplashScreen() {
         <Text style={s.message}>Getting things ready for you.</Text>
         <View style={s.progressTrack}><View style={s.progressFill} /></View>
       </Animated.View>
-      <Text style={s.footer}>LOCAL FOOD · EASY DELIVERY</Text>
+      <Text style={[s.footer,{bottom:insets.bottom+40}]}>LOCAL FOOD · EASY DELIVERY</Text>
     </View>
   );
 }
 
 const s = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#00666f', alignItems: 'center', justifyContent: 'center', padding: 28 },
-  topLine: { position: 'absolute', top: 0, left: 28, right: 28, height: 4, backgroundColor: '#7cc7a0' },
+  screen: { flex: 1, backgroundColor: '#1E5B3A', alignItems: 'center', justifyContent: 'center', padding: 28 },
+  topLine: { position: 'absolute', top: 0, left: 28, right: 28, height: 4, backgroundColor: '#F2A33A' },
   brandBlock: { alignItems: 'center', justifyContent: 'center' },
   brandMark: { width: 76, height: 76, marginBottom: 14 },
   brand: { color: '#ffffff', fontSize: 38, lineHeight: 46, letterSpacing: -1.5, fontWeight: '800', fontFamily: 'sans-serif' },
   loadingCopy: { position: 'absolute', left: 28, right: 28, bottom: 92, alignItems: 'center' },
-  kicker: { color: '#b9d9c8', fontSize: 11, lineHeight: 16, letterSpacing: 1.6, fontWeight: '700', fontFamily: 'sans-serif' },
+  kicker: { color: '#E3EFE6', fontSize: 11, lineHeight: 16, letterSpacing: 1.6, fontWeight: '700', fontFamily: 'sans-serif' },
   message: { color: '#ffffff', fontSize: 16, lineHeight: 23, marginTop: 9, fontWeight: '500', fontFamily: 'sans-serif' },
   progressTrack: { width: 116, height: 4, borderRadius: 4, overflow: 'hidden', backgroundColor: '#397858', marginTop: 18 },
   progressFill: { width: 54, height: 4, borderRadius: 4, backgroundColor: '#f6f5f2' },
-  footer: { position: 'absolute', bottom: 28, color: '#b9d9c8', fontSize: 10, lineHeight: 14, letterSpacing: 1.2, fontWeight: '700', fontFamily: 'sans-serif' },
+  footer: { position: 'absolute', bottom: 28, color: '#E3EFE6', fontSize: 10, lineHeight: 14, letterSpacing: 1.2, fontWeight: '700', fontFamily: 'sans-serif' },
 });

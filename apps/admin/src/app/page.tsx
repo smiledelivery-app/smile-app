@@ -22,7 +22,7 @@ import { api, getToken, queryString, setToken } from '@/lib/api';
 
 type Role = 'ADMIN' | 'SUPER_ADMIN' | 'OPERATIONS_MANAGER' | 'FINANCE_ADMIN' | 'CUSTOMER_SUPPORT' | 'VENDOR_MANAGER' | 'RIDER_MANAGER' | 'MARKETING_MANAGER' | 'ANALYST' | 'READ_ONLY_ADMIN';
 type AdminUser = { userId: string; roles: Role[] };
-type View = 'overview' | 'orders' | 'customers' | 'vendors' | 'riders' | 'transactions' | 'payment-settings' | 'disputes' | 'audit' | 'access' | 'notifications';
+type View = 'overview' | 'orders' | 'customers' | 'vendors' | 'riders' | 'accounts' | 'transactions' | 'payment-settings' | 'disputes' | 'audit' | 'access' | 'notifications';
 type Overview = {
   orders: number; completedOrders: number; activeOrders: number; pendingOrders: number; cancelledOrders: number;
   gmvMinor: number; deliveryFeesMinor: number; collectedPaymentsMinor: number; platformRevenueMinor: number | null;
@@ -38,6 +38,8 @@ type Vendor = { id: string; name: string; address: string; status: string; isOpe
 type Rider = { id: string; status: string; available: boolean; vehicleType: string | null; serviceArea: string; createdAt: string; location: { latitude: string; longitude: string; updatedAt: string } | null; user: { name: string; email: string | null; phone: string | null }; _count: { deliveries: number } };
 type Transaction = { id: string; orderId: string; amountMinor: number; status: string; provider: string; providerReference: string | null; createdAt: string; order: { id: string; status: string; displayNumber?: number|null; customer: { name: string }; vendor: { name: string } } };
 type AuditEntry = { id: string; actorId: string; action: string; targetType: string; targetId: string; metadata: unknown; createdAt: string };
+type Account = { id: string; name: string; email: string|null; phone: string|null; roles: string[]; createdAt: string; suspendedAt: string|null; suspensionReason: string|null };
+type RiderAppeal = { id: string; message: string; createdAt: string; rider: { id: string; user: { name: string; email: string|null; phone: string|null } } };
 type OrderFilters = { from: string; to: string; vendorId: string; customerId: string; riderId: string; paymentStatus: string };
 const emptyOrderFilters: OrderFilters = { from: '', to: '', vendorId: '', customerId: '', riderId: '', paymentStatus: '' };
 const orderNumber=(order:{displayNumber?:number|null;id:string})=>`#${order.displayNumber?String(order.displayNumber).padStart(9,'0'):order.id.slice(-8).toUpperCase()}`;
@@ -47,6 +49,7 @@ const routeViews: Record<string, View> = {
   '/customers': 'customers',
   '/vendors': 'vendors',
   '/riders': 'riders',
+  '/accounts': 'accounts',
   '/transactions': 'transactions',
   '/payment-settings': 'payment-settings',
   '/disputes': 'disputes',
@@ -60,6 +63,7 @@ const viewRoutes: Record<View, string> = {
   customers: '/customers',
   vendors: '/vendors',
   riders: '/riders',
+  accounts: '/accounts',
   transactions: '/transactions',
   'payment-settings': '/payment-settings',
   disputes: '/disputes',
@@ -73,6 +77,7 @@ const navItems: Array<{ id: View; label: string; icon: typeof LayoutDashboard }>
   { id: 'customers', label: 'Customers', icon: Users },
   { id: 'vendors', label: 'Vendors', icon: Store },
   { id: 'riders', label: 'Riders', icon: Bike },
+  { id: 'accounts', label: 'Accounts', icon: UserCog },
   { id: 'transactions', label: 'Transactions', icon: CreditCard },
   { id: 'payment-settings', label: 'Payment settings', icon: SlidersHorizontal },
   { id: 'disputes', label: 'Disputes & resolution', icon: MessageSquareWarning },
@@ -81,8 +86,8 @@ const navItems: Array<{ id: View; label: string; icon: typeof LayoutDashboard }>
   { id: 'notifications', label: 'Push notifications', icon: BellRing },
 ];
 const roleCapabilities: Record<Role, View[]> = {
-  ADMIN: ['overview', 'orders', 'customers', 'vendors', 'riders', 'transactions', 'payment-settings', 'disputes', 'audit', 'access', 'notifications'],
-  SUPER_ADMIN: ['overview', 'orders', 'customers', 'vendors', 'riders', 'transactions', 'payment-settings', 'disputes', 'audit', 'access', 'notifications'],
+  ADMIN: ['overview', 'orders', 'customers', 'vendors', 'riders', 'accounts', 'transactions', 'payment-settings', 'disputes', 'audit', 'access', 'notifications'],
+  SUPER_ADMIN: ['overview', 'orders', 'customers', 'vendors', 'riders', 'accounts', 'transactions', 'payment-settings', 'disputes', 'audit', 'access', 'notifications'],
   OPERATIONS_MANAGER: ['overview', 'orders', 'vendors', 'riders', 'disputes'],
   FINANCE_ADMIN: ['overview', 'transactions', 'payment-settings'],
   CUSTOMER_SUPPORT: ['overview', 'orders', 'customers', 'disputes'],
@@ -145,6 +150,8 @@ export default function AdminPage() {
   const [orderFilters, setOrderFilters] = useState<OrderFilters>(emptyOrderFilters);
   const [notice, setNotice] = useState('');
   const [noticeError, setNoticeError] = useState(false);
+  const [reviewDialog,setReviewDialog]=useState<{type:'vendors'|'riders';id:string;status:'APPROVED'|'REJECTED'|'SUSPENDED';isOpen?:boolean}|null>(null);
+  const [reviewReason,setReviewReason]=useState('');
   const [now, setNow] = useState(0);
   const notify = (message: string, isError = false) => { setNotice(message); setNoticeError(isError); };
 
@@ -199,6 +206,12 @@ export default function AdminPage() {
     queryFn: () => api<AuditEntry[]>(`/admin/audit-logs${queryString({ limit: 50, cursor: undefined })}`),
     enabled: ready && view === 'audit',
   });
+  const accountsQuery = useQuery({ queryKey: ['accounts', search, page], queryFn: () => api<PageResult<Account>>(`/admin/accounts${queryString({q:search.trim()||undefined,page,limit:20})}`), enabled:ready&&view==='accounts' });
+  const appealsQuery = useQuery({ queryKey:['rider-appeals'], queryFn:()=>api<RiderAppeal[]>('/admin/rider-appeals'), enabled:ready&&view==='riders', refetchInterval:30_000 });
+  const accountAction = useMutation({ mutationFn:({id,suspended,reason}:{id:string;suspended:boolean;reason:string})=>api(`/admin/accounts/${encodeURIComponent(id)}/status`,{method:'PATCH',body:JSON.stringify({suspended,reason})}),onSuccess:()=>{notify('Account status updated.');queryClient.invalidateQueries({queryKey:['accounts']});},onError:error=>notify(error instanceof Error?error.message:'Account update failed.',true) });
+  const appealAction = useMutation({ mutationFn:({id,decision,reason}:{id:string;decision:'REINSTATE'|'REJECT';reason:string})=>api(`/admin/rider-appeals/${encodeURIComponent(id)}`,{method:'PATCH',body:JSON.stringify({decision,reason})}),onSuccess:()=>{notify('Appeal decision recorded.');queryClient.invalidateQueries({queryKey:['rider-appeals']});queryClient.invalidateQueries({queryKey:['riders']});},onError:error=>notify(error instanceof Error?error.message:'Appeal review failed.',true) });
+  const runAccountAction=(account:Account,suspended:boolean)=>{const action=suspended?'suspend':'reinstate';const reason=window.prompt(`Reason to ${action} ${account.name}:`);if(reason===null)return;if(reason.trim().length<5){notify('Enter a reason with at least five characters.',true);return;}if(window.confirm(`Confirm ${action} account?`))accountAction.mutate({id:account.id,suspended,reason:reason.trim()});};
+  const runAppealAction=(appeal:RiderAppeal,decision:'REINSTATE'|'REJECT')=>{const reason=window.prompt(`Reason for ${decision.toLowerCase()}ing appeal:`);if(reason===null)return;if(reason.trim().length<5){notify('Enter a reason with at least five characters.',true);return;}if(window.confirm(`Confirm ${decision.toLowerCase()} appeal for ${appeal.rider.user.name}?`))appealAction.mutate({id:appeal.id,decision,reason:reason.trim()});};
 
   const logout = async () => {
     try {
@@ -219,12 +232,10 @@ export default function AdminPage() {
 
   const canReview = (permission: 'vendors' | 'riders') => user?.roles.some(role => role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'OPERATIONS_MANAGER' || role === (permission === 'vendors' ? 'VENDOR_MANAGER' : 'RIDER_MANAGER'));
   const runReview = (type: 'vendors' | 'riders', id: string, status: 'APPROVED' | 'REJECTED' | 'SUSPENDED', isOpen?:boolean) => {
-    const action=isOpen===true?'open store':isOpen===false?'close store':status.toLowerCase().replace('_', ' ');
-    const reason = window.prompt(`Reason for ${action}:`);
-    if (reason === null) return;
-    if (reason.trim().length < 5) { notify('Enter a reason with at least five characters.', true); return; }
-    if (window.confirm(`Confirm ${action}? This decision will be added to the audit log.`)) review.mutate({ type, id, status, reason: reason.trim(), ...(isOpen===undefined?{}:{isOpen}) });
+    if(status==='APPROVED'&&isOpen===undefined){review.mutate({type,id,status,reason:'Admin approval'});return;}
+    setReviewReason('');setReviewDialog({type,id,status,...(isOpen===undefined?{}:{isOpen})});
   };
+  const submitReview=()=>{if(!reviewDialog)return;const needsReason=reviewDialog.status==='REJECTED';if(needsReason&&reviewReason.trim().length<5){notify('Enter a reason with at least five characters.',true);return;}review.mutate({type:reviewDialog.type,id:reviewDialog.id,status:reviewDialog.status,reason:needsReason?reviewReason.trim():'Admin decision',...(reviewDialog.isOpen===undefined?{}:{isOpen:reviewDialog.isOpen})});setReviewDialog(null);};
 
   if (!ready || !user) return <main className="boot-screen"><Image className="brand-mark-image" src="/smile-logo.png" width={32} height={32} alt="" /><span>Checking administrator session…</span></main>;
   const currentLabel = navItems.find(item => item.id === view)?.label ?? 'Overview';
@@ -253,16 +264,27 @@ export default function AdminPage() {
         <div className="page-content">
           {notice && <div className={`notice-banner ${noticeError ? 'notice-error' : ''}`} role={noticeError ? 'alert' : 'status'}>{noticeError ? <CircleAlert size={16} /> : <Check size={16} />}{notice}<button onClick={() => setNotice('')} aria-label="Dismiss">×</button></div>}
           {view === 'overview' && <OverviewView data={overviewQuery.data} error={overviewQuery.error} loading={overviewQuery.isLoading} period={period} setPeriod={setPeriod} fromDate={fromDate} toDate={toDate} setFromDate={setFromDate} setToDate={setToDate} />}
-          {view !== 'overview' && view !== 'payment-settings' && view !== 'audit' && view !== 'access' && view !== 'disputes' && view !== 'notifications' && <ListView view={view} query={listQuery} search={search} setSearch={value => { setSearch(value); setPage(1); }} statusFilter={statusFilter} setStatusFilter={value => { setStatusFilter(value); setPage(1); }} page={page} setPage={setPage} canReview={canReview} runReview={runReview} orderFilters={orderFilters} setOrderFilters={filters => { setOrderFilters(filters); setPage(1); }} />}
+          {view !== 'overview' && view !== 'payment-settings' && view !== 'audit' && view !== 'access' && view !== 'disputes' && view !== 'notifications' && view !== 'accounts' && <ListView view={view} query={listQuery} search={search} setSearch={value => { setSearch(value); setPage(1); }} statusFilter={statusFilter} setStatusFilter={value => { setStatusFilter(value); setPage(1); }} page={page} setPage={setPage} canReview={canReview} runReview={runReview} orderFilters={orderFilters} setOrderFilters={filters => { setOrderFilters(filters); setPage(1); }} />}
+          {view === 'accounts' && <AccountsView query={accountsQuery} search={search} setSearch={value=>{setSearch(value);setPage(1);}} page={page} setPage={setPage} onAction={runAccountAction} />}
+          {view === 'riders' && <RiderAppealsView appeals={appealsQuery.data??[]} loading={appealsQuery.isLoading} error={appealsQuery.error} onAction={runAppealAction} />}
           {view === 'payment-settings' && <PaymentSettingsView canManage={user.roles.some(role => role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'FINANCE_ADMIN')} />}
           {view === 'audit' && <AuditView query={auditQuery} />}
           {view === 'access' && <AccessView />}
           {view === 'disputes' && <DisputesView userId={user.userId} canManage={user.roles.some(role => role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'OPERATIONS_MANAGER' || role === 'CUSTOMER_SUPPORT')} />}
           {view === 'notifications' && <NotificationsView />}
+          {reviewDialog&&<div className="modal-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)setReviewDialog(null);}}><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="review-title"><h2 id="review-title">{reviewDialog.status==='APPROVED'?'Approve':reviewDialog.status==='REJECTED'?'Reject':'Confirm'} {reviewDialog.type==='vendors'?'vendor':'rider'}</h2><p>{reviewDialog.status==='REJECTED'?'A reason is required and will be recorded.':'Confirm this decision.'}</p>{reviewDialog.status==='REJECTED'&&<textarea autoFocus value={reviewReason} onChange={event=>setReviewReason(event.target.value)} placeholder="Reason for rejection (at least 5 characters)" rows={4}/>}<div className="review-actions"><Button variant="outline" onClick={()=>setReviewDialog(null)}>Cancel</Button><Button onClick={submitReview} disabled={review.isPending||(reviewDialog.status==='REJECTED'&&reviewReason.trim().length<5)}>Confirm</Button></div></section></div>}
         </div>
       </main>
     </div>
   );
+}
+
+function AccountsView({query,search,setSearch,page,setPage,onAction}:{query:UseQueryResult<PageResult<Account>,Error>;search:string;setSearch:(value:string)=>void;page:number;setPage:(value:number)=>void;onAction:(account:Account,suspended:boolean)=>void}) {
+  return <><PageHeading eyebrow="ACCOUNT SECURITY" title="User accounts" description="Suspend or reinstate customer, vendor, and rider accounts. Suspended accounts cannot sign in."/><Card className="panel data-panel"><div className="table-toolbar"><label className="search-field"><Search size={16}/><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search accounts" aria-label="Search accounts"/></label><span className="record-count">{query.data?.total??0} accounts</span></div>{query.isLoading?<LoadingRows/>:query.error?<ErrorState error={query.error}/>:!query.data?.data.length?<EmptyState>No accounts found.</EmptyState>:<div className="table-scroll"><table><thead><tr><th>USER</th><th>CONTACT</th><th>ROLES</th><th>STATUS</th><th>JOINED</th><th>ACTION</th></tr></thead><tbody>{query.data.data.map(account=><tr key={account.id}><td>{account.name}<small className="table-subtext mono">{account.id}</small></td><td>{account.email??account.phone??'—'}</td><td>{account.roles.map(role=>role.replaceAll('_',' ')).join(', ')}</td><td><StatusBadge value={account.suspendedAt?'SUSPENDED':'ACTIVE'}/>{account.suspensionReason&&<small className="table-subtext">{account.suspensionReason}</small>}</td><td>{dateOnly(account.createdAt)}</td><td>{account.suspendedAt?<Button className="button button-compact button-primary" onClick={()=>onAction(account,false)}>Reinstate</Button>:<Button variant="destructive" className="button button-compact button-danger" onClick={()=>onAction(account,true)}>Suspend</Button>}</td></tr>)}</tbody></table></div>}{!!query.data?.total&&<div className="pagination"><span>Page {page} of {Math.max(1,Math.ceil(query.data.total/query.data.pageSize))}</span><div><Button variant="outline" className="button button-secondary" disabled={page<=1} onClick={()=>setPage(page-1)}>Previous</Button><Button variant="outline" className="button button-secondary" disabled={page>=Math.ceil(query.data.total/query.data.pageSize)} onClick={()=>setPage(page+1)}>Next</Button></div></div>}</Card></>;
+}
+
+function RiderAppealsView({appeals,loading,error,onAction}:{appeals:RiderAppeal[];loading:boolean;error:unknown;onAction:(appeal:RiderAppeal,decision:'REINSTATE'|'REJECT')=>void}) {
+  return <Card className="panel data-panel" style={{marginTop:20}}><div className="table-toolbar"><div><h2 style={{margin:0}}>Rider appeals</h2><small className="table-subtext">Review suspended riders and decide whether to reinstate them.</small></div><span className="record-count">{appeals.length} pending</span></div>{loading?<LoadingRows/>:error?<ErrorState error={error}/>:!appeals.length?<EmptyState>No rider appeals are awaiting review.</EmptyState>:<div className="table-scroll"><table><thead><tr><th>RIDER</th><th>APPEAL</th><th>SUBMITTED</th><th>ACTIONS</th></tr></thead><tbody>{appeals.map(appeal=><tr key={appeal.id}><td>{appeal.rider.user.name}<small className="table-subtext">{appeal.rider.user.phone??appeal.rider.user.email}</small></td><td>{appeal.message}</td><td>{dateLabel(appeal.createdAt)}</td><td><div className="review-actions"><Button className="button button-compact button-primary" onClick={()=>onAction(appeal,'REINSTATE')}>Reinstate</Button><Button variant="destructive" className="button button-compact button-danger" onClick={()=>onAction(appeal,'REJECT')}>Reject appeal</Button></div></td></tr>)}</tbody></table></div>}</Card>;
 }
 
 function OverviewView({ data, error, loading, period, setPeriod, fromDate, toDate, setFromDate, setToDate }: {
@@ -335,7 +357,7 @@ function PageHeading({ eyebrow, title, description, children }: { eyebrow: strin
 }
 
 function ListView({ view, query, search, setSearch, statusFilter, setStatusFilter, page, setPage, canReview, runReview, orderFilters, setOrderFilters }: {
-  view: Exclude<View, 'overview' | 'payment-settings' | 'audit' | 'access' | 'disputes' | 'notifications'>; query: UseQueryResult<PageResult<Order | Customer | Vendor | Rider | Transaction>, Error>; search: string;
+  view: Exclude<View, 'overview' | 'payment-settings' | 'audit' | 'access' | 'disputes' | 'notifications' | 'accounts'>; query: UseQueryResult<PageResult<Order | Customer | Vendor | Rider | Transaction>, Error>; search: string;
   setSearch: (value: string) => void; statusFilter: string; setStatusFilter: (value: string) => void; page: number; setPage: (page: number) => void;
   orderFilters: OrderFilters; setOrderFilters: (filters: OrderFilters) => void;
   canReview: (permission: 'vendors' | 'riders') => boolean | undefined;
@@ -387,7 +409,7 @@ function OrderFilterBar({ filters, onChange }: { filters: OrderFilters; onChange
   </div>;
 }
 
-function TableHead({ view }: { view: Exclude<View, 'overview' | 'payment-settings' | 'audit' | 'access' | 'disputes' | 'notifications'> }) {
+function TableHead({ view }: { view: Exclude<View, 'overview' | 'payment-settings' | 'audit' | 'access' | 'disputes' | 'notifications' | 'accounts'> }) {
   const columns: Record<typeof view, string[]> = {
     orders: ['ORDER', 'CUSTOMER', 'VENDOR', 'PLACED', 'STATUS', 'RIDER', 'TOTAL', ''],
     customers: ['CUSTOMER', 'EMAIL', 'PHONE', 'ORDERS', 'ADDRESSES', 'WALLET BALANCE', 'JOINED'],

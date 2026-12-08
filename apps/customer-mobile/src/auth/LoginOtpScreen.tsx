@@ -53,7 +53,7 @@ export default function LoginOtpScreen(p: Props) {
         <Text style={[t.link, p.dark && t.textDark]}>Resend {p.channel==='sms'?'SMS':'WhatsApp'} code</Text>
       </Pressable>
       <Pressable accessibilityRole="button" disabled={p.busy} onPress={p.onBack} style={t.backLink}>
-        <Ionicons name="chevron-back" size={21} color={p.dark ? '#eff0e7' : '#00666f'} />
+        <Ionicons name="chevron-back" size={21} color={p.dark ? '#eff0e7' : '#1E5B3A'} />
         <Text style={[t.link, p.dark && t.textDark]}>Back to sign in</Text>
       </Pressable>
     </AuthLayout>

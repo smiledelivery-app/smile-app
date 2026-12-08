@@ -1,7 +1,7 @@
 import { AppText as Text } from '@makanza/mobile-ui';
 import { CancellationReasonModal, type CancellationReason } from '@makanza/mobile-ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Animated, BackHandler, Easing, Linking, Pressable, ScrollView, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, Animated, BackHandler, Easing, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, Switch, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { RiderDelivery, RiderOffer, RiderProfile } from '@makanza/mobile-core';
 import type { AppColors } from '../theme/colors';
@@ -40,6 +40,7 @@ type Props = {
 
 export default function RiderWorkspace(p: Props) {
   const [tab, setTab] = useState<RiderTab>('home');
+  const [activityTab,setActivityTab]=useState<'incoming'|'completed'|'cancelled'>('incoming');
   const tabHistory=useRef<RiderTab[]>([]);
   const navigateToTab=(next:RiderTab)=>{if(next===tab)return;if(next==='home')tabHistory.current=[];else tabHistory.current=[...tabHistory.current.slice(-19),tab];setTab(next);};
   const [notificationsOpen,setNotificationsOpen]=useState(false);
@@ -48,7 +49,7 @@ export default function RiderWorkspace(p: Props) {
   const c = p.colors; const s = styles(c);const dashboard=dashboardStyles(c);
   useEffect(()=>{const subscription=BackHandler.addEventListener('hardwareBackPress',()=>{if(notificationsOpen){setNotificationsOpen(false);return true;}const previous=tabHistory.current.pop();if(previous){setTab(previous);return true;}return false;});return()=>subscription.remove();},[notificationsOpen]);
   useEffect(()=>{if(p.notificationsOpenSignal>0)setNotificationsOpen(true);},[p.notificationsOpenSignal]);
-  useEffect(()=>{if((p.activeDeliverySignal??0)>0){setTab('home');setOrderView('ongoing');}},[p.activeDeliverySignal]);
+  useEffect(()=>{if((p.activeDeliverySignal??0)>0)setTab('home');},[p.activeDeliverySignal]);
   const approved = p.profile?.status === 'APPROVED';
   const active = p.deliveries.filter(item => item.status === 'ASSIGNED' || item.status === 'PICKED_UP');
   const status = p.profile?.status ?? 'NOT APPLIED';
@@ -83,13 +84,16 @@ export default function RiderWorkspace(p: Props) {
     {tab==='home'&&<RiderHomeHeader name={p.name} online={online} disabled={approved&&p.busy==='availability'} unreadCount={p.unreadNotifications} colors={c} onNotifications={()=>setNotificationsOpen(true)} onTheme={p.onTheme} onAvailability={()=>approved?p.onAvailability(!online):setPreviewAvailable(value=>!value)}/>}
     {tab==='offers'&&<View style={s.fixedHeading}><Heading eyebrow="DELIVERY OPPORTUNITIES" title="Offers" body="Offers sent to eligible riders nearby." c={c}/></View>}
     <View style={s.flex}>
-      {tab==='home'&&<ScrollView contentContainerStyle={s.homeContent}>
+      {tab==='home'&&<ScrollView contentContainerStyle={s.homeContent} refreshControl={<RefreshControl refreshing={p.loading} onRefresh={p.onReload} tintColor={c.green} colors={[c.green]}/> }>
         {p.notice?<Text style={s.notice}>{p.notice}</Text>:null}
         {p.locationPermissionNeeded?<LocationPermissionNote message={p.locationMessage} onOpenSettings={p.onOpenSettings} c={c}/>:null}
         {p.error?<OrderSectionNote text={p.error} c={c} error/>:null}
-        <View style={dashboard.homePrompt}><View style={dashboard.promptIcon}><Ionicons name="bicycle-outline" size={25} color={c.green}/></View><Text style={dashboard.promptTitle}>{online?'You’re ready to ride':'You’re offline'}</Text><Text style={dashboard.promptBody}>{online?'Check Offers for nearby delivery requests.':'Go live when you’re ready to receive delivery requests.'}</Text><Pressable accessibilityRole="button" onPress={()=>navigateToTab('offers')} style={dashboard.promptAction}><Text style={dashboard.promptActionText}>View delivery offers</Text><Ionicons name="arrow-forward" size={16} color="white"/></Pressable></View>
+        <View style={{flexDirection:'row',padding:4,backgroundColor:c.cream,borderRadius:12}}>{(['incoming','completed','cancelled'] as const).map(key=><Pressable key={key} accessibilityRole="tab" accessibilityState={{selected:activityTab===key}} onPress={()=>setActivityTab(key)} style={{flex:1,minHeight:42,alignItems:'center',justifyContent:'center',borderRadius:9,backgroundColor:activityTab===key?c.card:'transparent'}}><Text style={{color:activityTab===key?c.green:c.muted,fontWeight:activityTab===key?'900':'700',fontSize:12,textTransform:'capitalize'}}>{key}</Text></Pressable>)}</View>
+        {activityTab==='incoming'?(!online?<Empty title="You're offline" body="Go live to receive incoming delivery offers." c={c}/>:approved&&p.loading?<ActivityIndicator style={s.loader} color={c.green}/>:p.offers.length?p.offers.map(offer=><OfferCard key={offer.id} offer={offer} busy={p.busy===offer.id} dark={c.isDark} colors={c} onAccept={p.onAccept} onReject={p.onReject}/>):<SearchingForOrders c={c}/>)}
+        {activityTab==='completed'?(p.deliveries.filter(delivery=>delivery.status==='DELIVERED').length?p.deliveries.filter(delivery=>delivery.status==='DELIVERED').map(delivery=><View key={delivery.id} style={{padding:14,backgroundColor:c.card,borderBottomWidth:1,borderColor:c.line}}><Text style={{color:c.ink,fontWeight:'900'}}>Order {delivery.order.displayNumber??delivery.order.id.slice(-8)}</Text><Text style={{color:c.muted,fontSize:12,marginTop:5}}>{delivery.order.vendor.name} · Completed</Text></View>):<MotorbikeEmpty message="Completed deliveries will appear here." c={c} deliveryIllustration/>):null}
+        {activityTab==='cancelled'?<Empty title="No cancelled orders" body="Cancelled deliveries will appear here." c={c}/>:null}
       </ScrollView>}
-      {tab==='offers'&&<ScrollView contentContainerStyle={s.content}><RiderDeliverySnapshot activeCount={active.length} offerCount={p.offers.length} deliveryCount={p.deliveries.length} loading={p.loading} onRefresh={p.onReload} colors={c}/>{p.notice?<Text style={s.notice}>{p.notice}</Text>:null}{p.locationPermissionNeeded?<LocationPermissionNote message={p.locationMessage} onOpenSettings={p.onOpenSettings} c={c}/>:null}{p.error?<OrderSectionNote text={p.error} c={c} error/>:null}{!online?<Empty title="You're offline" body="Go online to receive available offers." c={c}/>:approved&&p.loading?<ActivityIndicator style={s.loader} color={c.green}/>:approved&&p.offers.length?p.offers.map(offer=><OfferCard key={offer.id} offer={offer} busy={p.busy===offer.id} dark={c.isDark} colors={c} onAccept={p.onAccept} onReject={p.onReject}/>):approved?<SearchingForOrders c={c}/>:<Empty title="No new orders" body="New delivery offers will appear here when available." c={c}/>}</ScrollView>}
+      {tab==='offers'&&<ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={p.loading} onRefresh={p.onReload} tintColor={c.green} colors={[c.green]}/> }><RiderDeliverySnapshot activeCount={active.length} offerCount={p.offers.length} deliveryCount={p.deliveries.length} loading={p.loading} onRefresh={p.onReload} colors={c}/>{p.notice?<Text style={s.notice}>{p.notice}</Text>:null}{p.locationPermissionNeeded?<LocationPermissionNote message={p.locationMessage} onOpenSettings={p.onOpenSettings} c={c}/>:null}{p.error?<OrderSectionNote text={p.error} c={c} error/>:null}{!online?<Empty title="You're offline" body="Go online to receive available offers." c={c}/>:approved&&p.loading?<ActivityIndicator style={s.loader} color={c.green}/>:approved&&p.offers.length?p.offers.map(offer=><OfferCard key={offer.id} offer={offer} busy={p.busy===offer.id} dark={c.isDark} colors={c} onAccept={p.onAccept} onReject={p.onReject}/>):approved?<SearchingForOrders c={c}/>:<Empty title="No new orders" body="New delivery offers will appear here when available." c={c}/>}</ScrollView>}
       {tab==='deliveries'&&<RiderDeliverySummary deliveries={approved?p.deliveries:[]} loading={approved&&p.loading} error={approved?p.error:''} colors={c} onRetry={p.onReload}/>}
       {tab==='wallet'&&<RiderWalletScreen token={p.token} colors={c}/>}
       {tab==='account'&&<RiderProfileScreen token={p.token} user={p.user} colors={c} dark={c.isDark} busy={p.busy} autoRefresh={p.autoRefresh} newsletter={p.newsletter} status={status} applicationError={p.applicationError} applicationNotice={p.applicationNotice} profileImageUrl={p.profile?.profileImageUrl} vehicleType={p.vehicleType} serviceArea={p.serviceArea} termsAccepted={p.termsAccepted} riderApplication={p.riderApplication} onRiderApplicationChange={p.onRiderApplicationChange} locationSharing={p.locationSharing} onTheme={p.onTheme} onAutoRefresh={p.onAutoRefresh} onNewsletter={p.onNewsletter} onSignOut={p.onSignOut} onAccountDeleted={p.onAccountDeleted} onVehicle={p.onVehicle} onArea={p.onArea} onTerms={p.onTerms} onApply={p.onApply} onProfileSaved={p.onProfileSaved}/>}
@@ -136,25 +140,17 @@ function RiderHomeHeader({name,online,disabled,unreadCount,colors,onNotification
 
 function RiderDeliverySnapshot({activeCount,offerCount,deliveryCount,loading,onRefresh,colors}:{activeCount:number;offerCount:number;deliveryCount:number;loading:boolean;onRefresh:()=>void;colors:AppColors}){
   const s=dashboardStyles(colors);
+  const stats=[['ACTIVE',activeCount],['OFFERS',offerCount],['DELIVERED',deliveryCount]] as const;
   return <View style={s.snapshot}>
     <View style={s.snapshotHeading}>
-      <View style={s.snapshotCopy}>
-        <Text style={s.snapshotEyebrow}>YOUR SHIFT</Text>
-        <Text style={s.snapshotTitle}>Delivery snapshot</Text>
-      </View>
+      <View style={s.snapshotCopy}><Text style={s.snapshotEyebrow}>YOUR SHIFT</Text><Text style={s.snapshotTitle}>Delivery snapshot</Text></View>
       <Pressable accessibilityRole="button" accessibilityLabel="Refresh rider dashboard" disabled={loading} onPress={onRefresh} style={s.refreshButton}>
         {loading?<ActivityIndicator size="small" color={colors.green}/>:<Ionicons name="refresh-outline" size={18} color={colors.green}/>}
       </Pressable>
     </View>
-    <View style={s.snapshotStats}>
-      <SnapshotStat label="Active" value={activeCount} c={colors}/><View style={s.snapshotDivider}/>
-      <SnapshotStat label="Offers" value={offerCount} c={colors}/><View style={s.snapshotDivider}/>
-      <SnapshotStat label="Delivered" value={deliveryCount} c={colors}/>
-    </View>
+    <View style={s.snapshotStats}>{stats.map(([label,value],index)=><View key={label} style={{flex:1,flexDirection:'row',alignItems:'center'}}>{index>0&&<View style={s.snapshotDivider}/>}<View style={s.snapshotStat}><Text style={s.snapshotValue}>{value}</Text><Text style={s.snapshotLabel}>{label}</Text></View></View>)}</View>
   </View>;
 }
-
-function SnapshotStat({label,value,c}:{label:string;value:number;c:AppColors}){const s=dashboardStyles(c);return <View style={s.snapshotStat}><Text style={s.snapshotValue}>{value}</Text><Text style={s.snapshotLabel}>{label}</Text></View>;}
 
 function OngoingOrderCard({delivery,token,colors,busy,completionCode,onCompletionCode,onComplete,onRefresh,onCancel,onMessageCustomer}:{delivery:RiderDelivery;token:string;colors:AppColors;busy:boolean;completionCode:string;onCompletionCode:(value:string)=>void;onComplete:()=>void;onRefresh:()=>void;onCancel:(reason:CancellationReason,details:string)=>void;onMessageCustomer:()=>void}){
   const insets=useSafeAreaInsets();
@@ -223,12 +219,17 @@ function QuickStat({ label, value, c }: { label: string; value: number; c: AppCo
   </View>;
 }
 const dashboardStyles=(c:AppColors)=>StyleSheet.create({
-  homePrompt:{alignItems:'flex-start',gap:9,padding:18,borderRadius:14,backgroundColor:c.card,borderWidth:1,borderColor:c.line,marginTop:8},
-  promptIcon:{width:44,height:44,alignItems:'center',justifyContent:'center',borderRadius:13,backgroundColor:c.cream},
-  promptTitle:{fontSize:18,fontWeight:'900',color:c.ink},
-  promptBody:{fontSize:12,lineHeight:18,color:c.muted},
-  promptAction:{minHeight:42,alignSelf:'stretch',marginTop:4,paddingHorizontal:13,flexDirection:'row',alignItems:'center',justifyContent:'space-between',borderRadius:10,backgroundColor:c.green},
-  promptActionText:{fontSize:12,fontWeight:'900',color:'white'},
+  snapshot:{padding:13,borderWidth:1,borderColor:c.line,borderRadius:12,backgroundColor:c.card,gap:10},
+  snapshotHeading:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},
+  snapshotCopy:{flex:1,gap:3},
+  snapshotEyebrow:{color:c.green,fontSize:8,fontWeight:'900',letterSpacing:1},
+  snapshotTitle:{color:c.ink,fontSize:14,fontWeight:'900'},
+  refreshButton:{width:32,height:32,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:c.line,borderRadius:10,backgroundColor:c.paper},
+  snapshotStats:{flexDirection:'row',alignItems:'center',justifyContent:'space-around',paddingTop:9,borderTopWidth:1,borderTopColor:c.line},
+  snapshotStat:{flex:1,alignItems:'center',gap:2},
+  snapshotValue:{fontSize:18,fontWeight:'900',color:c.ink},
+  snapshotLabel:{fontSize:10,fontWeight:'700',color:c.muted},
+  snapshotDivider:{width:1,height:26,backgroundColor:c.line},
   homeHeader:{paddingHorizontal:16,paddingTop:10,paddingBottom:12,gap:11,backgroundColor:c.paper,borderBottomWidth:1,borderBottomColor:c.line},
   homeHeaderTop:{flexDirection:'row',alignItems:'center',gap:10},
   riderMark:{width:42,height:42,alignItems:'center',justifyContent:'center',borderRadius:14,backgroundColor:c.mint},
@@ -243,17 +244,6 @@ const dashboardStyles=(c:AppColors)=>StyleSheet.create({
   liveDescription:{color:c.muted,fontSize:10,fontWeight:'600'},
   liveState:{color:c.muted,fontSize:8,fontWeight:'900',letterSpacing:.8},
   liveStateOn:{color:c.green},
-  snapshot:{padding:13,borderWidth:1,borderColor:c.line,borderRadius:12,backgroundColor:c.card,gap:10},
-  snapshotHeading:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},
-  snapshotCopy:{flex:1,gap:3},
-  snapshotEyebrow:{color:c.green,fontSize:8,fontWeight:'900',letterSpacing:1},
-  snapshotTitle:{color:c.ink,fontSize:14,fontWeight:'900'},
-  refreshButton:{width:32,height:32,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:c.line,borderRadius:10,backgroundColor:c.paper},
-  snapshotStats:{flexDirection:'row',alignItems:'center',justifyContent:'space-around',paddingTop:9,borderTopWidth:1,borderTopColor:c.line},
-  snapshotStat:{flex:1,alignItems:'center',gap:2},
-  snapshotValue:{fontSize:18,fontWeight:'900',color:c.ink},
-  snapshotLabel:{fontSize:10,fontWeight:'700',color:c.muted},
-  snapshotDivider:{width:1,height:26,backgroundColor:c.line},
   quickStats:{flexDirection:'row',gap:8},
   quickStat:{flex:1,minWidth:0,minHeight:72,alignItems:'center',justifyContent:'center',gap:3,padding:8,borderRadius:10,backgroundColor:c.cream},
   quickStatIcon:{width:26,height:26,alignItems:'center',justifyContent:'center',borderRadius:9,backgroundColor:c.mint},
@@ -265,4 +255,4 @@ const dashboardStyles=(c:AppColors)=>StyleSheet.create({
   orderTabText:{fontSize:11,fontWeight:'800',color:c.muted},
   orderTabTextActive:{color:'white'},
 });
-const styles = (c: AppColors) => StyleSheet.create({ orderLoader: { margin: 20 }, orderSwitcher: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 4, padding: 4, borderRadius:0, backgroundColor: c.cream }, orderTab: { flex: 1, alignItems: 'center', paddingVertical: 11, paddingHorizontal: 5, borderRadius:0}, orderTabActive: { backgroundColor: c.green }, orderTabText: { fontSize: 12, fontWeight: '800', color: c.muted }, orderTabTextActive: { color: 'white' }, orderPanel: { flex: 1, minHeight: 300, padding: 13, borderRadius:0, borderWidth: 0, borderColor: 'transparent', backgroundColor: c.card, borderBottomWidth: 1, borderBottomColor: c.line, gap: 10 }, emptyOrderPanel: { padding: 0, borderWidth: 0, borderRadius:0, backgroundColor: "transparent" }, switchWrap: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, borderRadius:0, backgroundColor: c.cream }, activeOrder: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 11, borderRadius:0, backgroundColor: c.isDark ? '#19271f' : '#f7f9f5', borderBottomWidth: 1, borderBottomColor: c.line }, activeOrderIcon: { width: 40, height: 40, borderRadius:0, alignItems: 'center', justifyContent: 'center', backgroundColor: c.cream }, activeOrderCopy: { flex: 1 }, activeOrderTitle: { color: c.ink, fontSize: 13, fontWeight: '900' }, activeOrderMeta: { color: c.muted, fontSize: 11, marginTop: 3 }, homeHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 15, paddingVertical: 3 }, greeting: { flex: 1 }, greetingEyebrow: { color: c.green, fontSize: 10, fontWeight: '900', letterSpacing: 1.1 }, greetingTitle: { color: c.ink, fontSize: 25, fontWeight: '900', marginTop: 3 }, greetingCopy: { color: c.muted, fontSize: 11, marginTop: 2 }, homeActions: { flexDirection: 'row', alignItems: 'center', gap: 7 }, iconButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 14, backgroundColor: c.card, borderWidth: 1, borderColor: c.line }, presenceToggle: { minWidth: 86, height: 40, borderRadius:0, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: c.cream, borderWidth: 1, borderColor: c.line }, presenceToggleOn: { backgroundColor: c.green, borderColor: c.green }, presenceToggleDisabled: { opacity: 0.55 }, presenceDot: { width: 8, height: 8, borderRadius:0, backgroundColor: c.muted }, presenceDotOn: { backgroundColor: c.lime }, presenceLabel: { color: c.ink, fontSize: 12, fontWeight: '800' }, presenceLabelOn: { color: 'white' }, flex: { flex: 1 }, content: { padding: 16, gap: 12, paddingBottom: 24 }, homeContent: { flexGrow: 1, paddingHorizontal: 15, paddingTop: 13, gap: 12, paddingBottom: 24 }, fixedHeading: { paddingHorizontal: 13, paddingTop: 12, paddingBottom: 4, backgroundColor: c.paper }, contentWide: { paddingHorizontal: 0, paddingTop: 0 }, hero: { minHeight: 150, padding: 19, borderRadius:0, backgroundColor: c.isDark ? '#00666f' : c.green, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, heroCopy: { flex: 1 }, eyebrow: { color: c.lime, fontSize: 11, fontWeight: '900', letterSpacing: 1.2 }, heroTitle: { color: 'white', fontSize: 29, fontWeight: '900', marginTop: 8 }, heroLead: { color: '#e4ebdc', fontSize: 12, marginTop: 6 }, orbit: { width: 62, height: 62, borderRadius:0, backgroundColor: 'rgba(213,239,129,.17)', alignItems: 'center', justifyContent: 'center', marginLeft: 8 }, orbitIcon: { color: c.lime, fontSize: 38, fontWeight: '900' }, card: {padding: 15,gap: 9,borderWidth:0,borderColor:'transparent',borderRadius:0,backgroundColor:c.card,borderBottomWidth:1,borderBottomColor:c.line}, cardTitle: { color: c.ink, fontSize: 16, fontWeight: '900' }, copy: { color: c.muted, fontSize: 12, lineHeight: 19 }, row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }, pill: { paddingHorizontal: 9, paddingVertical: 6, borderRadius:0, backgroundColor: c.cream }, pillActive: { backgroundColor: c.isDark ? '#1d393d' : '#e5f1f1' }, pillText: { color: c.green, fontSize: 10, fontWeight: '900' }, button: { marginTop: 3 }, quickRow: { flexDirection: 'row', gap: 9 }, terms: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 }, check: { color: c.green, fontSize: 24 }, detailTitle: { color: c.ink, fontSize: 15, fontWeight: '800' }, loader: { margin: 28 }, error: { color: '#a44232', fontSize: 12 }, notice: { color: c.green, fontSize: 12, paddingHorizontal: 2 } });
+const styles = (c: AppColors) => StyleSheet.create({ orderLoader: { margin: 20 }, orderSwitcher: { width: '100%', flexDirection: 'row', alignItems: 'center', gap: 4, padding: 4, borderRadius:0, backgroundColor: c.cream }, orderTab: { flex: 1, alignItems: 'center', paddingVertical: 11, paddingHorizontal: 5, borderRadius:0}, orderTabActive: { backgroundColor: c.green }, orderTabText: { fontSize: 12, fontWeight: '800', color: c.muted }, orderTabTextActive: { color: 'white' }, orderPanel: { flex: 1, minHeight: 300, padding: 13, borderRadius:0, borderWidth: 0, borderColor: 'transparent', backgroundColor: c.card, borderBottomWidth: 1, borderBottomColor: c.line, gap: 10 }, emptyOrderPanel: { padding: 0, borderWidth: 0, borderRadius:0, backgroundColor: "transparent" }, switchWrap: { flexDirection: 'row', alignItems: 'center', gap: 5, paddingHorizontal: 8, borderRadius:0, backgroundColor: c.cream }, activeOrder: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 11, borderRadius:0, backgroundColor: c.isDark ? '#19271f' : '#f7f9f5', borderBottomWidth: 1, borderBottomColor: c.line }, activeOrderIcon: { width: 40, height: 40, borderRadius:0, alignItems: 'center', justifyContent: 'center', backgroundColor: c.cream }, activeOrderCopy: { flex: 1 }, activeOrderTitle: { color: c.ink, fontSize: 13, fontWeight: '900' }, activeOrderMeta: { color: c.muted, fontSize: 11, marginTop: 3 }, homeHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10, paddingHorizontal: 15, paddingVertical: 3 }, greeting: { flex: 1 }, greetingEyebrow: { color: c.green, fontSize: 10, fontWeight: '900', letterSpacing: 1.1 }, greetingTitle: { color: c.ink, fontSize: 25, fontWeight: '900', marginTop: 3 }, greetingCopy: { color: c.muted, fontSize: 11, marginTop: 2 }, homeActions: { flexDirection: 'row', alignItems: 'center', gap: 7 }, iconButton: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 14, backgroundColor: c.card, borderWidth: 1, borderColor: c.line }, presenceToggle: { minWidth: 86, height: 40, borderRadius:0, paddingHorizontal: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, backgroundColor: c.cream, borderWidth: 1, borderColor: c.line }, presenceToggleOn: { backgroundColor: c.green, borderColor: c.green }, presenceToggleDisabled: { opacity: 0.55 }, presenceDot: { width: 8, height: 8, borderRadius:0, backgroundColor: c.muted }, presenceDotOn: { backgroundColor: c.lime }, presenceLabel: { color: c.ink, fontSize: 12, fontWeight: '800' }, presenceLabelOn: { color: 'white' }, flex: { flex: 1 }, content: { padding: 16, gap: 12, paddingBottom: 24 }, homeContent: { flexGrow: 1, paddingHorizontal: 15, paddingTop: 13, gap: 12, paddingBottom: 24 }, fixedHeading: { paddingHorizontal: 13, paddingTop: 12, paddingBottom: 4, backgroundColor: c.paper }, contentWide: { paddingHorizontal: 0, paddingTop: 0 }, hero: { minHeight: 150, padding: 19, borderRadius:0, backgroundColor: c.isDark ? '#1E5B3A' : c.green, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }, heroCopy: { flex: 1 }, eyebrow: { color: c.lime, fontSize: 11, fontWeight: '900', letterSpacing: 1.2 }, heroTitle: { color: 'white', fontSize: 29, fontWeight: '900', marginTop: 8 }, heroLead: { color: '#E3EFE6', fontSize: 12, marginTop: 6 }, orbit: { width: 62, height: 62, borderRadius:0, backgroundColor: 'rgba(242,163,58,.17)', alignItems: 'center', justifyContent: 'center', marginLeft: 8 }, orbitIcon: { color: c.lime, fontSize: 38, fontWeight: '900' }, card: {padding: 15,gap: 9,borderWidth:0,borderColor:'transparent',borderRadius:0,backgroundColor:c.card,borderBottomWidth:1,borderBottomColor:c.line}, cardTitle: { color: c.ink, fontSize: 16, fontWeight: '900' }, copy: { color: c.muted, fontSize: 12, lineHeight: 19 }, row: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }, pill: { paddingHorizontal: 9, paddingVertical: 6, borderRadius:0, backgroundColor: c.cream }, pillActive: { backgroundColor: c.isDark ? '#183E2B' : '#E3EFE6' }, pillText: { color: c.green, fontSize: 10, fontWeight: '900' }, button: { marginTop: 3 }, quickRow: { flexDirection: 'row', gap: 9 }, terms: { flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 12 }, check: { color: c.green, fontSize: 24 }, detailTitle: { color: c.ink, fontSize: 15, fontWeight: '800' }, loader: { margin: 28 }, error: { color: '#a44232', fontSize: 12 }, notice: { color: c.green, fontSize: 12, paddingHorizontal: 2 } });

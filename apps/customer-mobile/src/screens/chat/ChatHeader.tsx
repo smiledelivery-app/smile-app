@@ -49,7 +49,7 @@ const styles=(c:ReturnType<typeof customerPalette>,colors:AppColors)=>StyleSheet
   avatarImage:{width:44,height:44,borderRadius:customerRadius.pill},
   initials:{fontSize:15,fontWeight:'900',color:c.primary},
   statusDot:{position:'absolute',right:0,bottom:0,width:12,height:12,borderRadius:6,borderWidth:2,borderColor:c.canvas},
-  online:{backgroundColor:colors.isDark?'#80cbd1':'#16835d'},
+  online:{backgroundColor:colors.isDark?'#F2A33A':'#16835d'},
   offline:{backgroundColor:c.muted},
   copy:{flex:1,minWidth:0,gap:1},
   name:{fontSize:14,fontWeight:'900',color:c.ink},

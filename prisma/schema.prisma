@@ -89,6 +89,8 @@ model User {
   name         String
   roles        Role[]   @default([CUSTOMER])
   isDemo       Boolean  @default(false)
+  suspendedAt DateTime?
+  suspensionReason String?
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
   addresses    Address[]
@@ -423,7 +425,22 @@ model RiderProfile {
   location RiderLocation?
   offers RiderOffer[]
   deliveries Delivery[]
+  appeals RiderAppeal[]
   user User @relation(fields:[userId], references:[id], onDelete:Cascade)
+}
+
+model RiderAppeal {
+  id String @id @default(cuid())
+  riderId String
+  message String @db.VarChar(1000)
+  status String @default("PENDING")
+  adminNote String?
+  reviewedById String?
+  reviewedAt DateTime?
+  createdAt DateTime @default(now())
+  rider RiderProfile @relation(fields:[riderId], references:[id], onDelete:Cascade)
+  @@index([status, createdAt])
+  @@index([riderId, status])
 }
 
 model RiderLocation {

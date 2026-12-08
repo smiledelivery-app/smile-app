@@ -62,7 +62,7 @@ export default function LoginScreen(p: Props) {
         />
       )}
 
-      {!p.passwordMode && <View style={s.channels}>{(['sms','whatsapp'] as const).map(channel=><Pressable key={channel} accessibilityRole="radio" accessibilityState={{checked:p.channel===channel}} onPress={()=>p.onChannel(channel)} style={[s.channel,p.channel===channel&&s.channelSelected]}><Ionicons name={channel==='sms'?'chatbubble-outline':'logo-whatsapp'} size={17} color={p.channel===channel?'#00666f':p.dark?'#b5bcb3':'#4f5451'}/><Text style={[t.link,p.dark&&t.textDark]}>{channel==='sms'?'SMS':'WhatsApp'}</Text></Pressable>)}</View>}
+      {!p.passwordMode && <View style={s.channels}>{(['sms','whatsapp'] as const).map(channel=><Pressable key={channel} accessibilityRole="radio" accessibilityState={{checked:p.channel===channel}} onPress={()=>p.onChannel(channel)} style={[s.channel,p.channel===channel&&s.channelSelected]}><Ionicons name={channel==='sms'?'chatbubble-outline':'logo-whatsapp'} size={17} color={p.channel===channel?'#1E5B3A':p.dark?'#b5bcb3':'#4f5451'}/><Text style={[t.link,p.dark&&t.textDark]}>{channel==='sms'?'SMS':'WhatsApp'}</Text></Pressable>)}</View>}
 
       {p.error ? <Text accessibilityRole="alert" style={t.error}>{p.error}</Text> : null}
 
@@ -76,7 +76,7 @@ export default function LoginScreen(p: Props) {
 
       {!p.passwordMode ? (
         <Pressable accessibilityRole="button" onPress={p.onUsePassword} style={s.alternative}>
-          <Ionicons name="lock-closed-outline" size={16} color={p.dark ? '#80cbd1' : '#00666f'} />
+          <Ionicons name="lock-closed-outline" size={16} color={p.dark ? '#F2A33A' : '#1E5B3A'} />
           <Text style={[t.link, p.dark && t.textDark]}>Use password instead</Text>
         </Pressable>
       ) : (
@@ -104,5 +104,5 @@ const s = StyleSheet.create({
   signup: { alignItems: 'center', marginTop: 8 },
   channels:{flexDirection:'row',gap:8,marginTop:12},
   channel:{flex:1,minHeight:44,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:7,borderWidth:1,borderColor:'#eaeae7',borderRadius:10},
-  channelSelected:{borderColor:'#00666f',backgroundColor:'#e5f1f1'},
+  channelSelected:{borderColor:'#1E5B3A',backgroundColor:'#E3EFE6'},
 });

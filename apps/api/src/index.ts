@@ -129,7 +129,7 @@ const findLoginUser = (identifier:LoginIdentifier) =>
     ? prisma.user.findUnique({where:{email:identifier.email}})
     : prisma.user.findUnique({where:{phone:identifier.phone}});
 const tokenHash = (token:string) => createHash('sha256').update(token).digest('hex');
-const cancellationLimits={CUSTOMER:3,RIDER:3,VENDOR:5} as const;
+const cancellationLimits={CUSTOMER:3,RIDER:5,VENDOR:5} as const;
 const activeDeliveryStatuses:DeliveryStatus[]=[DeliveryStatus.ASSIGNED,DeliveryStatus.PICKED_UP];
 const riderDispatchMode=process.env.RIDER_DISPATCH_MODE??'global';
 if(riderDispatchMode!=='global'&&riderDispatchMode!=='proximity')throw new Error('RIDER_DISPATCH_MODE must be "global" or "proximity".');
@@ -581,6 +581,7 @@ async function requireUser(req:AuthRequest,res:express.Response,next:express.Nex
   try {
     const session = await prisma.session.findUnique({where:{tokenHash:tokenHash(token)},include:{user:true}});
     if(!session || session.revokedAt || session.expiresAt <= new Date()) return res.status(401).json({error:{code:'SESSION_EXPIRED',message:'Your session has expired. Sign in again.'}});
+    if(session.user.suspendedAt && !session.user.roles.some(isAdminRole)) return res.status(403).json({error:{code:'ACCOUNT_SUSPENDED',message:session.user.suspensionReason||'This account is suspended. Contact support.'}});
     const requestedRole=req.header('x-active-role')?.trim();
     const activeRole=requestedRole?Object.values(Role).find(role=>role===requestedRole):session.user.roles.includes(Role.CUSTOMER)?Role.CUSTOMER:session.user.roles.find(isAdminRole)??session.user.roles[0];
     if(requestedRole&&!activeRole)return res.status(400).json({error:{code:'INVALID_ROLE_CONTEXT',message:'Choose a valid active role.'}});
@@ -1214,6 +1215,9 @@ app.post('/api/v1/rider/offers/:offerId/reject',requireUser,requireRole(Role.RID
 app.get('/api/v1/rider/deliveries',requireUser,requireRole(Role.RIDER),async(req:AuthRequest,res,next)=>{
   try{const rider=await prisma.riderProfile.findUnique({where:{userId:req.auth!.userId}});if(!rider||rider.status!==VendorStatus.APPROVED)return res.status(403).json({error:{code:'RIDER_NOT_APPROVED',message:'An approved rider profile is required.'}});const rows=await prisma.delivery.findMany({where:{assignedRiderId:rider.id},orderBy:{createdAt:'desc'},take:50,include:{order:{select:{id:true,displayNumber:true,status:true,subtotalMinor:true,deliveryFeeMinor:true,serviceFeeMinor:true,deliveryDistanceMeters:true,totalMinor:true,deliveryNotes:true,vendor:{select:{id:true,name:true,address:true,latitude:true,longitude:true}},customer:{select:{name:true,phone:true}},address:{select:{label:true,line1:true,city:true,latitude:true,longitude:true}},items:{select:{id:true,nameSnapshot:true,quantity:true,unitPriceMinor:true,addons:true}}}}}});const hasProofSecret=Boolean(deliveryProofSecret());const data=rows.map(({order,...delivery})=>({...delivery,pickupCode:hasProofSecret&&delivery.status===DeliveryStatus.ASSIGNED&&delivery.assignedRiderId?vendorPickupOtp(delivery.id,delivery.assignedRiderId):null,order:{...order,customer:riderChatCustomer(delivery.status,order.customer)}}));return res.json({data});}catch(error){return next(error);}
 });
+app.get('/api/v1/rider/cancelled-orders',requireUser,requireRole(Role.RIDER),async(req:AuthRequest,res,next)=>{
+  try{const events=await prisma.orderStatusEvent.findMany({where:{actorId:req.auth!.userId,status:OrderStatus.CANCELLED,order:{is:{delivery:{isNot:null}}}},orderBy:{createdAt:'desc'},take:100,distinct:['orderId'],include:{order:{select:{id:true,displayNumber:true,createdAt:true,vendor:{select:{name:true}}}}}});return res.json({data:events.map(event=>({id:event.orderId,displayNumber:event.order.displayNumber,createdAt:event.createdAt,vendorName:event.order.vendor.name,note:event.note}))});}catch(error){return next(error);}
+});
 app.get('/api/v1/rider/deliveries/:deliveryId/route',requireUser,requireRole(Role.RIDER),async(req:AuthRequest,res,next)=>{
   try{
     const rider=await prisma.riderProfile.findUnique({where:{userId:req.auth!.userId},include:{location:true}});
@@ -1704,6 +1708,7 @@ async function withdrawFromWallet(input:{userId:string;role:Extract<Role,'VENDOR
     return {httpStatus:status==='PENDING'?202:200,data:{status,reference:updated.reference,balanceMinor:currentWallet.balanceMinor}};
   }catch(error){
     if(error instanceof PaystackError&&reservationCreated){await settleVendorTransfer(reference,'transfer.failed');throw Object.assign(new Error('Paystack could not start the payout. The reserved amount has been returned to your wallet.'),{status:503,code:'PAYOUT_REJECTED'});}
+    if(reservationCreated&&(error as {status?:number})?.status){await settleVendorTransfer(reference,'transfer.failed');}
     if(reservationCreated&&!(error as {status?:number})?.status){console.error(JSON.stringify({event:'wallet_withdrawal_confirmation_pending',reference,errorType:error instanceof Error?error.name:'unknown'}));return {httpStatus:202,data:{status:'PENDING',reference,message:'The transfer status is being confirmed.'}};}
     throw error;
   }
@@ -1881,6 +1886,10 @@ async function cancelOrderForRole(orderId:string,userId:string,role:Cancellation
   const refundOutcome=await prisma.$transaction(async tx=>{
     const count=await tx.orderStatusEvent.count({where:{actorId:userId,status:OrderStatus.CANCELLED,createdAt:range}});
     if(count>=cancellationLimits[role])throw Object.assign(new Error(`You reached today’s ${cancellationLimits[role]} cancellation limit.`),{status:429,code:'DAILY_CANCELLATION_LIMIT'});
+    if(role==='RIDER'){
+      const lifetimeCount=await tx.orderStatusEvent.count({where:{actorId:userId,status:OrderStatus.CANCELLED}});
+      if(lifetimeCount>=5)throw Object.assign(new Error('Your rider account is suspended after five cancelled deliveries. You can submit an appeal for admin review.'),{status:403,code:'RIDER_CANCELLATION_BAN'});
+    }
     const changed=await tx.order.updateMany({where:{id:order.id,status:order.status},data:{status:OrderStatus.CANCELLED}});
     if(!changed.count)throw Object.assign(new Error('The order changed. Refresh and try again.'),{status:409,code:'ORDER_STATE_CONFLICT'});
     if(order.status!==OrderStatus.PICKED_UP)for(const item of order.items)await tx.product.updateMany({where:{id:item.productId,stock:{not:null}},data:{stock:{increment:item.quantity}}});
@@ -1889,6 +1898,10 @@ async function cancelOrderForRole(orderId:string,userId:string,role:Cancellation
       await tx.riderOffer.updateMany({where:{deliveryId:order.delivery.id,status:RiderOfferStatus.PENDING},data:{status:RiderOfferStatus.EXPIRED}});
     }
     await tx.orderStatusEvent.create({data:{orderId:order.id,status:OrderStatus.CANCELLED,actorId:userId,note:cancellationNote(reason,details)}});
+    if(role==='RIDER'){
+      const lifetimeCount=await tx.orderStatusEvent.count({where:{actorId:userId,status:OrderStatus.CANCELLED}});
+      if(lifetimeCount>=5)await tx.riderProfile.updateMany({where:{userId,status:VendorStatus.APPROVED},data:{status:VendorStatus.SUSPENDED,available:false}});
+    }
     return refundPaidOrderInTx(tx,{orderId:order.id,customerId:order.customerId,actorId:userId,reason:cancellationNote(reason,details)});
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
   if(order.delivery)await dispatchWaitingDeliveries();
@@ -1916,6 +1929,19 @@ async function cancellationRoute(req:AuthRequest,res:import('express').Response,
 app.post('/api/v1/orders/:orderId/cancel',requireUser,requireRole(Role.CUSTOMER),(req:AuthRequest,res,next)=>cancellationRoute(req,res,next,'CUSTOMER'));
 app.post('/api/v1/vendor/orders/:orderId/cancel',requireUser,requireRole(Role.VENDOR),(req:AuthRequest,res,next)=>cancellationRoute(req,res,next,'VENDOR'));
 app.post('/api/v1/rider/deliveries/:deliveryId/cancel',requireUser,requireRole(Role.RIDER),(req:AuthRequest,res,next)=>cancellationRoute(req,res,next,'RIDER'));
+
+app.post('/api/v1/rider/appeals',requireUser,requireRole(Role.RIDER),async(req:AuthRequest,res,next)=>{
+  const input=z.object({message:z.string().trim().min(20).max(1000)}).safeParse(req.body);
+  if(!input.success)return res.status(400).json({error:{code:'INVALID_APPEAL',message:'Explain your appeal in at least 20 characters.'}});
+  try{
+    const rider=await prisma.riderProfile.findUnique({where:{userId:req.auth!.userId},select:{id:true,status:true}});
+    if(!rider||rider.status!==VendorStatus.SUSPENDED)return res.status(409).json({error:{code:'APPEAL_UNAVAILABLE',message:'Only suspended riders can appeal.'}});
+    const existing=await prisma.riderAppeal.findFirst({where:{riderId:rider.id,status:'PENDING'}});
+    if(existing)return res.status(409).json({error:{code:'APPEAL_PENDING',message:'You already have an appeal awaiting review.'}});
+    const data=await prisma.riderAppeal.create({data:{riderId:rider.id,message:input.data.message}});
+    return res.status(201).json({data});
+  }catch(error){return next(error);}
+});
 
 async function findActiveChatDelivery(orderId:string,userId:string){
   return prisma.delivery.findFirst({
@@ -2358,6 +2384,39 @@ app.patch('/api/v1/admin/riders/:riderId/status',requireUser,requireAdminPermiss
     if(data.status===VendorStatus.APPROVED)await dispatchWaitingDeliveries();
     return res.json({data});
   }catch(error){if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2025')return res.status(404).json({error:{code:'RIDER_NOT_FOUND',message:'Rider application not found.'}});return next(error);}
+});
+app.get('/api/v1/admin/rider-appeals',requireUser,requireAdminPermission('riders.review'),async(req,res,next)=>{
+  try{
+    const data=await prisma.riderAppeal.findMany({where:{status:'PENDING'},orderBy:{createdAt:'asc'},take:100,include:{rider:{select:{id:true,status:true,user:{select:{id:true,name:true,email:true,phone:true}}}}}});
+    return res.json({data});
+  }catch(error){return next(error);}
+});
+app.patch('/api/v1/admin/rider-appeals/:appealId',requireUser,requireAdminPermission('riders.review'),async(req:AuthRequest,res,next)=>{
+  const input=z.object({decision:z.enum(['REINSTATE','REJECT']),reason:z.string().trim().min(5).max(500)}).safeParse(req.body);
+  if(!input.success)return res.status(400).json({error:{code:'INVALID_APPEAL_REVIEW',message:'Choose a decision and enter a reason of at least five characters.'}});
+  try{
+    const data=await prisma.$transaction(async tx=>{
+      const appeal=await tx.riderAppeal.findUniqueOrThrow({where:{id:routeParam(req,'appealId')},include:{rider:{select:{id:true,status:true,user:{select:{isDemo:true}}}}}});
+      if(appeal.status!=='PENDING')throw Object.assign(new Error('This appeal has already been reviewed.'),{status:409});
+      await tx.riderAppeal.update({where:{id:appeal.id},data:{status:input.data.decision==='REINSTATE'?'APPROVED':'REJECTED',adminNote:input.data.reason,reviewedById:req.auth!.userId,reviewedAt:new Date()}});
+      if(input.data.decision==='REINSTATE')await tx.riderProfile.update({where:{id:appeal.rider.id},data:{status:VendorStatus.APPROVED,available:true}});
+      await tx.auditLog.create({data:{actorId:req.auth!.userId,action:`RIDER_APPEAL_${input.data.decision}`,targetType:'RiderAppeal',targetId:appeal.id,metadata:{riderId:appeal.rider.id,reason:input.data.reason},isDemo:appeal.rider.user.isDemo}});
+      return {id:appeal.id,status:input.data.decision==='REINSTATE'?'APPROVED':'REJECTED'};
+    });
+    if(input.data.decision==='REINSTATE')await dispatchWaitingDeliveries();
+    return res.json({data});
+  }catch(error){const failure=error as Error&{status?:number};if(failure.status)return res.status(failure.status).json({error:{code:'APPEAL_REVIEW_CONFLICT',message:failure.message}});if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2025')return res.status(404).json({error:{code:'APPEAL_NOT_FOUND',message:'Appeal not found.'}});return next(error);}
+});
+app.get('/api/v1/admin/accounts',requireUser,requireAdminPermission('accounts.manage'),async(req,res,next)=>{
+  const input=z.object({q:z.string().trim().max(120).optional(),page:z.coerce.number().int().min(1).default(1),limit:z.coerce.number().int().min(1).max(100).default(25)}).safeParse(req.query);
+  if(!input.success)return res.status(400).json({error:{code:'INVALID_QUERY',message:'Account search or pagination is invalid.'}});
+  const where:Prisma.UserWhereInput={isDemo:false,...(input.data.q?{OR:[{name:{contains:input.data.q,mode:'insensitive'}},{email:{contains:input.data.q,mode:'insensitive'}},{phone:{contains:input.data.q}}]}:{})};
+  try{const [data,total]=await Promise.all([prisma.user.findMany({where,orderBy:{createdAt:'desc'},skip:(input.data.page-1)*input.data.limit,take:input.data.limit,select:{id:true,name:true,email:true,phone:true,roles:true,createdAt:true,suspendedAt:true,suspensionReason:true}}),prisma.user.count({where})]);return res.json({data,total,page:input.data.page,pageSize:input.data.limit});}catch(error){return next(error);}
+});
+app.patch('/api/v1/admin/accounts/:userId/status',requireUser,requireAdminPermission('accounts.manage'),async(req:AuthRequest,res,next)=>{
+  const input=z.object({suspended:z.boolean(),reason:z.string().trim().min(5).max(500)}).safeParse(req.body);
+  if(!input.success)return res.status(400).json({error:{code:'INVALID_ACCOUNT_STATUS',message:'Choose an account state and enter a reason of at least five characters.'}});
+  try{const data=await prisma.$transaction(async tx=>{const previous=await tx.user.findUniqueOrThrow({where:{id:routeParam(req,'userId')},select:{roles:true,isDemo:true,suspendedAt:true}});if(previous.roles.some(isAdminRole))throw Object.assign(new Error('Administrator accounts cannot be changed here.'),{status:403});const user=await tx.user.update({where:{id:routeParam(req,'userId')},data:{suspendedAt:input.data.suspended?new Date():null,suspensionReason:input.data.suspended?input.data.reason:null},select:{id:true,suspendedAt:true,suspensionReason:true}});if(input.data.suspended)await tx.session.updateMany({where:{userId:user.id,revokedAt:null},data:{revokedAt:new Date()}});if(user.suspendedAt){await tx.riderProfile.updateMany({where:{userId:user.id},data:{available:false}});await tx.vendor.updateMany({where:{ownerId:user.id},data:{isOpen:false}});}await tx.auditLog.create({data:{actorId:req.auth!.userId,action:input.data.suspended?'USER_ACCOUNT_SUSPENDED':'USER_ACCOUNT_REINSTATED',targetType:'User',targetId:user.id,metadata:{reason:input.data.reason,previousSuspended:Boolean(previous.suspendedAt)},isDemo:previous.isDemo}});return user;});return res.json({data});}catch(error){const failure=error as Error&{status?:number};if(failure.status)return res.status(failure.status).json({error:{code:'ACCOUNT_ACTION_DENIED',message:failure.message}});if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2025')return res.status(404).json({error:{code:'ACCOUNT_NOT_FOUND',message:'Account not found.'}});return next(error);}
 });
 app.get('/api/v1/admin/disputes',requireUser,requireAdminPermission('disputes.read'),async(req,res,next)=>{
   const input=z.object({q:z.string().trim().max(120).optional(),status:z.nativeEnum(SupportTicketStatus).optional(),category:z.nativeEnum(SupportTicketCategory).optional(),page:z.coerce.number().int().min(1).default(1),limit:z.coerce.number().int().min(1).max(100).default(25)}).safeParse(req.query);

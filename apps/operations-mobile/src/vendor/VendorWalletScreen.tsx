@@ -54,7 +54,7 @@ export default function VendorWalletScreen({token,colors:c,role='VENDOR'}:{token
         </View>
         <Text style={s.balance}>{visible?formatMoney(wallet.balanceMinor):'••••••••'}</Text>
         <Text style={s.balanceNote}>Earnings settle after completed deliveries</Text>
-        <View style={s.balanceFoot}><View style={s.balanceStatus}><View style={s.balanceStatusDot}/><Text style={s.balanceStatusText}>Wallet active</Text></View><View style={s.balanceSecure}><Ionicons name="shield-checkmark-outline" size={14} color="#d9e5df"/><Text style={s.balanceSecureText}>Secured</Text></View></View>
+        <View style={s.balanceFoot}><View style={s.balanceStatus}><View style={s.balanceStatusDot}/><Text style={s.balanceStatusText}>Wallet active</Text></View><View style={s.balanceSecure}><Ionicons name="shield-checkmark-outline" size={14} color="#E3EFE6"/><Text style={s.balanceSecureText}>Secured</Text></View></View>
       </View>
 
       <View style={s.quickActions}>
@@ -152,13 +152,13 @@ const styles=(c:AppColors)=>StyleSheet.create({
   balanceCurrency:{fontSize:8,fontWeight:'800',letterSpacing:.5,color:'#cddbd1',marginTop:3},
   balanceEye:{width:38,height:38,alignItems:'center',justifyContent:'center',borderRadius:vendorRadius.pill,backgroundColor:'rgba(255,255,255,.12)'},
   balance:{fontSize:34,fontWeight:'900',letterSpacing:-.5,color:'white',marginTop:vendorSpace.md},
-  balanceNote:{fontSize:10,color:'#d8e5df',marginTop:3},
+  balanceNote:{fontSize:10,color:'#E3EFE6',marginTop:3},
   balanceFoot:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,paddingTop:vendorSpace.sm,marginTop:vendorSpace.md,borderTopWidth:1,borderTopColor:'rgba(255,255,255,.16)'},
   balanceStatus:{flexDirection:'row',alignItems:'center',gap:6},
-  balanceStatusDot:{width:6,height:6,borderRadius:3,backgroundColor:'#b9e6c6'},
+  balanceStatusDot:{width:6,height:6,borderRadius:3,backgroundColor:'#E3EFE6'},
   balanceStatusText:{fontSize:9,fontWeight:'900',color:'#edf4e9'},
   balanceSecure:{flexDirection:'row',alignItems:'center',gap:4},
-  balanceSecureText:{fontSize:9,fontWeight:'800',color:'#d9e5df'},
+  balanceSecureText:{fontSize:9,fontWeight:'800',color:'#E3EFE6'},
   quickActions:{flexDirection:'row',gap:8,marginTop:8,marginBottom:4},
   quickAction:{flex:1,minHeight:76,alignItems:'center',justifyContent:'center',gap:7,borderWidth:1,borderColor:c.line,borderRadius:vendorRadius.lg,backgroundColor:c.card},
   quickActionPrimary:{borderColor:c.green,backgroundColor:c.green},

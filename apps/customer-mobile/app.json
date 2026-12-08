@@ -9,7 +9,7 @@
     "userInterfaceStyle": "automatic",
     "androidStatusBar": {
       "barStyle": "light-content",
-      "backgroundColor": "#00666f",
+      "backgroundColor": "#1E5B3A",
       "translucent": false
     },
     "newArchEnabled": true,
@@ -20,10 +20,10 @@
           "image": "./assets/splash-icon.png",
           "imageWidth": 200,
           "resizeMode": "contain",
-          "backgroundColor": "#00666f",
+          "backgroundColor": "#1E5B3A",
           "dark": {
             "image": "./assets/splash-icon.png",
-            "backgroundColor": "#0A2E32"
+            "backgroundColor": "#0E1711"
           }
         }
       ],
@@ -31,7 +31,7 @@
         "expo-notifications",
         {
           "icon": "./assets/notification-icon.png",
-          "color": "#00666f"
+          "color": "#1E5B3A"
         }
       ],
       "expo-secure-store",
@@ -52,7 +52,7 @@
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
         "monochromeImage": "./assets/adaptive-icon-monochrome.png",
-        "backgroundColor": "#00666f"
+        "backgroundColor": "#1E5B3A"
       }
     },
     "web": {

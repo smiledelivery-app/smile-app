@@ -174,7 +174,7 @@ const styles=(c:AppColors)=>{
   heroTitle:{marginTop:vendorSpace.md,fontSize:24,lineHeight:30,fontWeight:'900',letterSpacing:-.5,color:'#fff'},
   heroCopy:{maxWidth:300,marginTop:5,fontSize:12,lineHeight:18,color:'#d8e9df'},
   progressTrack:{height:5,overflow:'hidden',marginTop:vendorSpace.lg,borderRadius:vendorRadius.pill,backgroundColor:'rgba(255,255,255,.2)'},
-  progressFill:{height:'100%',borderRadius:vendorRadius.pill,backgroundColor:'#b9e6c6'},
+  progressFill:{height:'100%',borderRadius:vendorRadius.pill,backgroundColor:'#E3EFE6'},
   progressText:{marginTop:7,fontSize:10,fontWeight:'800',color:'#e4eee5'},
   sectionCard:{padding:vendorSpace.md,borderWidth:1,borderColor:c.line,borderRadius:vendorRadius.xl,backgroundColor:c.card},
   optionalCard:{padding:vendorSpace.md,borderWidth:1,borderColor:c.line,borderRadius:vendorRadius.xl,backgroundColor:fieldSurface},
