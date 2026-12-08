@@ -386,7 +386,7 @@ async function syncTitanWallet(userId:string,role:WalletRole) {
 async function reconcileTitanTransaction(wallet:{id:string;userId:string;role:WalletRole;dvaAccountNumber:string|null;paystackCustomerCode:string|null},reference:string,verifiedResult?:Awaited<ReturnType<typeof verifyPaystackTransaction>>){
   if(!wallet.dvaAccountNumber)throw Object.assign(new Error('Your Titan account is not ready yet.'),{status:409,code:'TITAN_ACCOUNT_NOT_READY'});
   const verified=verifiedResult??await verifyPaystackTransaction(reference,paystackSecret());
-  if(verified.status.toLowerCase()!=='success')return{status:verified.status,credited:false,balanceMinor:null};
+  if(verified.status.toLowerCase()!=='success')return{status:verified.status,credited:false,balanceMinor:null,amountMinor:null};
   const accountMatches=verified.receiverAccountNumber===wallet.dvaAccountNumber;
   const customerMatches=Boolean(wallet.paystackCustomerCode&&verified.customerCode===wallet.paystackCustomerCode);
   if(verified.currency!=='NGN'||verified.channel!=='dedicated_nuban'||(!accountMatches&&!customerMatches)){
@@ -398,7 +398,7 @@ async function reconcileTitanTransaction(wallet:{id:string;userId:string;role:Wa
   catch(error){if(!(error instanceof Prisma.PrismaClientKnownRequestError&&['P2002','P2034'].includes(error.code))||!await prisma.walletTransaction.findUnique({where:{reference:creditReference},select:{id:true}}))throw error;}
   if(credited)emitWalletCreditNotification(wallet.userId,verified.amountMinor,creditReference,'DVA_TOPUP');
   const updated=await prisma.wallet.findUniqueOrThrow({where:{id:wallet.id},select:{balanceMinor:true}});
-  return{status:'success',credited,balanceMinor:updated.balanceMinor};
+  return{status:'success',credited,balanceMinor:updated.balanceMinor,amountMinor:verified.amountMinor};
 }
 async function estimateRouteDistanceMeters(
   vendor: { id: string; address: string; latitude: Prisma.Decimal | null; longitude: Prisma.Decimal | null; geocodedAt: Date | null },
@@ -1698,17 +1698,28 @@ app.post('/api/v1/wallet/dva/retry',requireUser,requireRole(Role.CUSTOMER),async
   try { const wallet=await ensureWallet(req.auth!.userId,Role.CUSTOMER);if(wallet.dvaStatus==='ACTIVE')return res.json({data:{status:'ACTIVE'}});await prisma.wallet.update({where:{id:wallet.id},data:{dvaStatus:'PENDING',dvaError:null}});void provisionDva(req.auth!.userId);return res.status(202).json({data:{status:'PENDING'}}); }
   catch(error){return next(error);}
 });
-app.post('/api/v1/wallet/transactions/reconcile',requireUser,requireRole(Role.CUSTOMER),async(req:AuthRequest,res,next)=>{
-  const input=z.object({reference:z.string().trim().min(8).max(120)}).safeParse(req.body);
-  if(!input.success)return res.status(400).json({error:{code:'INVALID_PAYSTACK_REFERENCE',message:'Enter a valid Paystack transaction reference.'}});
+app.post('/api/v1/wallet/transactions/report',requireUser,requireRole(Role.CUSTOMER),async(req:AuthRequest,res,next)=>{
+  const input=z.object({amountMinor:z.number().int().min(1).max(100_000_000).optional(),transferDate:z.string().trim().max(40).optional(),narration:z.string().trim().max(160).optional(),details:z.string().trim().max(1000).optional()}).safeParse(req.body);
+  if(!input.success)return res.status(400).json({error:{code:'INVALID_TRANSFER_REPORT',message:'Check the transfer details and try again.'}});
   try{
-    const wallet=await ensureWallet(req.auth!.userId,Role.CUSTOMER);
-    const result=await reconcileTitanTransaction({id:wallet.id,userId:wallet.userId,role:Role.CUSTOMER,dvaAccountNumber:wallet.dvaAccountNumber,paystackCustomerCode:wallet.paystackCustomerCode},input.data.reference);
-    return res.status(result.status==='success'?200:202).json({data:result});
+    const user=await prisma.user.findUniqueOrThrow({where:{id:req.auth!.userId},select:{id:true,isDemo:true}});
+    if(user.isDemo)return res.status(403).json({error:{code:'DEMO_REPORT_UNAVAILABLE',message:'Transfer reports are not available for demo accounts.'}});
+    const wallet=await ensureWallet(user.id,Role.CUSTOMER);
+    const description=[
+      'Customer reports a successful bank transfer that is missing from the Smile wallet.',
+      input.data.amountMinor?`Reported amount: ${input.data.amountMinor} minor units.`:null,
+      input.data.transferDate?`Reported transfer date: ${input.data.transferDate}.`:null,
+      input.data.narration?`Narration: ${input.data.narration}`:null,
+      input.data.details?`Additional details: ${input.data.details}`:null,
+      wallet.dvaAccountNumber?`Smile Titan account ending ${wallet.dvaAccountNumber.slice(-4)}.`:'No Titan account is currently saved on this wallet.',
+    ].filter(Boolean).join('\n');
+    const result=await prisma.$transaction(async tx=>{
+      const ticket=await tx.supportTicket.create({data:{subject:'Missing wallet transfer',description,category:SupportTicketCategory.PAYMENT_COMPLAINT,customerId:user.id,createdById:user.id,isDemo:false},select:{id:true,createdAt:true}});
+      await tx.auditLog.create({data:{actorId:user.id,action:'WALLET_TRANSFER_REPORTED',targetType:'SupportTicket',targetId:ticket.id,metadata:{amountMinor:input.data.amountMinor??null,transferDate:input.data.transferDate??null},isDemo:false}});
+      return ticket;
+    });
+    return res.status(201).json({data:{reportId:result.id,createdAt:result.createdAt}});
   }catch(error){
-    if(error instanceof PaystackError)return res.status(503).json({error:{code:'PAYSTACK_UNAVAILABLE',message:error.message}});
-    const failure=error as Error&{status?:number;code?:string};
-    if(failure.status)return res.status(failure.status).json({error:{code:failure.code??'RECONCILIATION_FAILED',message:failure.message}});
     return next(error);
   }
 });
@@ -2620,6 +2631,28 @@ app.patch('/api/v1/admin/disputes/:ticketId',requireUser,requireAdminPermission(
     return res.json({data:result});
   }catch(error){
     if(error instanceof Error&&error.message==='DISPUTE_RESOLUTION_REQUIRED')return res.status(400).json({error:{code:'DISPUTE_RESOLUTION_REQUIRED',message:'Add resolution details before resolving or closing a dispute.'}});
+    return next(error);
+  }
+});
+app.post('/api/v1/admin/disputes/:ticketId/reconcile-wallet-transfer',requireUser,requireAdminPermission('finance.manage'),async(req:AuthRequest,res,next)=>{
+  const input=z.object({reference:z.string().trim().min(8).max(120)}).safeParse(req.body);
+  if(!input.success)return res.status(400).json({error:{code:'INVALID_PAYSTACK_REFERENCE',message:'Enter a valid Paystack transaction reference.'}});
+  try{
+    const ticket=await prisma.supportTicket.findFirst({where:{id:routeParam(req,'ticketId'),isDemo:false,category:SupportTicketCategory.PAYMENT_COMPLAINT,customerId:{not:null}},select:{id:true,customerId:true,subject:true}});
+    if(!ticket?.customerId)return res.status(404).json({error:{code:'PAYMENT_REPORT_NOT_FOUND',message:'This payment report is not available for reconciliation.'}});
+    const wallet=await prisma.wallet.findUnique({where:{userId_role:{userId:ticket.customerId,role:Role.CUSTOMER}},select:{id:true,userId:true,role:true,dvaAccountNumber:true,paystackCustomerCode:true}});
+    if(!wallet)return res.status(404).json({error:{code:'CUSTOMER_WALLET_NOT_FOUND',message:'The reported customer wallet could not be found.'}});
+    const result=await reconcileTitanTransaction(wallet,input.data.reference);
+    if(result.status!=='success')return res.status(202).json({data:{...result,reportId:ticket.id}});
+    await prisma.$transaction(async tx=>{
+      await tx.supportTicket.update({where:{id:ticket.id},data:{status:SupportTicketStatus.RESOLVED,resolution:`Paystack confirmed and reconciled transfer ${input.data.reference}. Wallet credited: ${result.credited?'yes':'already reconciled'}.`,assignedAdminId:req.auth!.userId,resolvedAt:new Date()}});
+      await tx.auditLog.create({data:{actorId:req.auth!.userId,action:'WALLET_TRANSFER_RECONCILED',targetType:'SupportTicket',targetId:ticket.id,metadata:{reference:input.data.reference,customerId:ticket.customerId,amountMinor:result.amountMinor,credited:result.credited},isDemo:false}});
+    });
+    return res.json({data:{...result,reportId:ticket.id}});
+  }catch(error){
+    if(error instanceof PaystackError)return res.status(503).json({error:{code:'PAYSTACK_UNAVAILABLE',message:error.message}});
+    const failure=error as Error&{status?:number;code?:string};
+    if(failure.status)return res.status(failure.status).json({error:{code:failure.code??'RECONCILIATION_FAILED',message:failure.message}});
     return next(error);
   }
 });

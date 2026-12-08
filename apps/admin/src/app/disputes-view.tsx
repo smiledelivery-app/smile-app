@@ -30,7 +30,7 @@ const statuses = ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'];
 const dateLabel = (value: string) => new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' }).format(new Date(value));
 const categoryLabel = (value: string) => value.replaceAll('_', ' ').toLowerCase();
 
-export function DisputesView({ userId, canManage }: { userId: string; canManage: boolean }) {
+export function DisputesView({ userId, canManage, canReconcile }: { userId: string; canManage: boolean; canReconcile: boolean }) {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [category, setCategory] = useState('');
@@ -55,6 +55,11 @@ export function DisputesView({ userId, canManage }: { userId: string; canManage:
     onSuccess: () => { setMessage('Dispute updated and audit logged.'); setErrorMessage(false); void changed(); },
     onError: error => { setMessage(error instanceof Error ? error.message : 'The dispute could not be updated.'); setErrorMessage(true); },
   });
+  const reconcileTransfer = useMutation({
+    mutationFn:({id,reference}:{id:string;reference:string})=>api<{status:string;credited:boolean;amountMinor:number|null}>(`/admin/disputes/${encodeURIComponent(id)}/reconcile-wallet-transfer`,{method:'POST',body:JSON.stringify({reference})}),
+    onSuccess:(result)=>{setMessage(result.status==='success'?`Paystack confirmed ${result.amountMinor===null?'the transfer':`₦${(result.amountMinor/100).toLocaleString('en-NG')}`}; wallet reconciliation completed.`:'Paystack is still confirming this transfer.');setErrorMessage(result.status!=='success');void changed();},
+    onError:error=>{setMessage(error instanceof Error?error.message:'Transfer reconciliation failed.');setErrorMessage(true);},
+  });
   const submitCreate = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -70,7 +75,7 @@ export function DisputesView({ userId, canManage }: { userId: string; canManage:
     if (orderId) body.orderId = orderId;
     createTicket.mutate(body);
   };
-  const heading = <div className="page-heading"><div><p className="eyebrow">CUSTOMER OPERATIONS</p><h1>Disputes & resolution</h1><p className="page-description">Record complaints, assign ownership, and track outcomes with an audit trail.</p></div>{canManage && <Button className="button button-primary" onClick={() => setShowCreate(value => !value)}><MessageSquareWarning size={14} />{showCreate ? 'Close form' : 'New dispute'}</Button>}</div>;
+  const heading = <div className="page-heading"><div><p className="eyebrow">CUSTOMER OPERATIONS</p><h1>Disputes & resolution</h1><p className="page-description">Review customer reports, request a Paystack reference, then reconcile missing wallet transfers.</p></div>{canManage && <Button className="button button-primary" onClick={() => setShowCreate(value => !value)}><MessageSquareWarning size={14} />{showCreate ? 'Close form' : 'New dispute'}</Button>}</div>;
 
   return <>
     {heading}
@@ -95,22 +100,26 @@ export function DisputesView({ userId, canManage }: { userId: string; canManage:
       {query.isLoading ? <div className="loading-rows" aria-label="Loading"><span /><span /><span /><span /></div>
         : query.error ? <div className="error-state" role="alert">{query.error.message}</div>
           : !query.data?.data.length ? <div className="empty-state"><span className="empty-icon"><Search size={20} /></span><strong>No disputes found</strong><p>Cases returned by the API will appear here. Try changing the filters or record a new dispute.</p></div>
-            : <div className="dispute-cases">{query.data.data.map(ticket => <TicketCase key={ticket.id} ticket={ticket} canManage={canManage} userId={userId} update={body => updateTicket.mutate({ id: ticket.id, body })} busy={updateTicket.isPending && updateTicket.variables?.id === ticket.id} />)}</div>}
+            : <div className="dispute-cases">{query.data.data.map(ticket => <TicketCase key={ticket.id} ticket={ticket} canManage={canManage} canReconcile={canReconcile} userId={userId} update={body => updateTicket.mutate({ id: ticket.id, body })} onReconcile={(id,reference)=>reconcileTransfer.mutate({id,reference})} reconcileBusy={reconcileTransfer.isPending&&reconcileTransfer.variables?.id===ticket.id} busy={updateTicket.isPending && updateTicket.variables?.id === ticket.id} />)}</div>}
       {!!query.data?.total && <div className="pagination"><span>Page {page} of {Math.max(1, Math.ceil(query.data.total / query.data.pageSize))}</span><div><Button variant="outline" className="button button-secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button><Button variant="outline" className="button button-secondary" disabled={page >= Math.ceil(query.data.total / query.data.pageSize)} onClick={() => setPage(page + 1)}>Next</Button></div></div>}
     </Card>
   </>;
 }
 
-function TicketCase({ ticket, canManage, userId, update, busy }: {
+function TicketCase({ ticket, canManage, canReconcile, userId, update, onReconcile, reconcileBusy, busy }: {
   ticket: Ticket;
   canManage: boolean;
+  canReconcile:boolean;
   userId: string;
   update: (body: Record<string, string | null>) => void;
+  onReconcile:(id:string,reference:string)=>void;
+  reconcileBusy:boolean;
   busy: boolean;
 }) {
   const [nextStatus, setNextStatus] = useState(ticket.status);
   const [resolution, setResolution] = useState(ticket.resolution ?? '');
   const [reason, setReason] = useState('');
+  const [paystackReference,setPaystackReference]=useState('');
   const save = () => {
     if (reason.trim().length < 5) return;
     update({ status: nextStatus, resolution: resolution.trim() || null, assignedAdminId: userId, reason: reason.trim() });
@@ -134,6 +143,7 @@ function TicketCase({ ticket, canManage, userId, update, busy }: {
       <label className="dispute-editor-reason">Reason for this update<textarea value={reason} onChange={event => setReason(event.target.value)} placeholder="Required audit reason" rows={2} maxLength={500} /></label>
       <Button className="button button-secondary" disabled={busy || reason.trim().length < 5 || ((nextStatus === 'RESOLVED' || nextStatus === 'CLOSED') && !resolution.trim())} onClick={save}><ChevronDown size={13} />{busy ? 'Saving…' : 'Save & assign to me'}</Button>
     </div>}
+    {ticket.category==='PAYMENT_COMPLAINT'&&canReconcile&&<div className="dispute-editor"><label className="dispute-editor-resolution">Paystack transaction reference<input value={paystackReference} onChange={event=>setPaystackReference(event.target.value)} placeholder="Enter the reference provided by the customer" autoCapitalize="none" /></label><Button className="button button-primary" disabled={reconcileBusy||paystackReference.trim().length<8} onClick={()=>onReconcile(ticket.id,paystackReference.trim())}>{reconcileBusy?'Verifying with Paystack…':'Verify & reconcile wallet'}</Button></div>}
     {!canManage && ticket.resolution && <div className="dispute-resolution"><strong>Resolution</strong><p>{ticket.resolution}</p></div>}
   </article>;
 }

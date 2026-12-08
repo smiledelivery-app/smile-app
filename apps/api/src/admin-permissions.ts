@@ -23,7 +23,7 @@ const rolePermissions: Record<string, readonly AdminPermission[]> = {
     'audit.read', 'disputes.read', 'disputes.manage', 'sessions.manage', 'admins.manage', 'notifications.send', 'accounts.manage',
   ],
   OPERATIONS_MANAGER: ['dashboard.read', 'orders.read', 'vendors.read', 'vendors.review', 'riders.read', 'riders.review', 'disputes.read', 'disputes.manage'],
-  FINANCE_ADMIN: ['dashboard.read', 'finance.read', 'finance.manage'],
+  FINANCE_ADMIN: ['dashboard.read', 'finance.read', 'finance.manage', 'disputes.read'],
   CUSTOMER_SUPPORT: ['dashboard.read', 'orders.read', 'customers.read', 'disputes.read', 'disputes.manage'],
   VENDOR_MANAGER: ['dashboard.read', 'vendors.read', 'vendors.review'],
   RIDER_MANAGER: ['dashboard.read', 'riders.read', 'riders.review'],

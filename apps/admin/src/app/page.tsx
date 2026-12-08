@@ -89,7 +89,7 @@ const roleCapabilities: Record<Role, View[]> = {
   ADMIN: ['overview', 'orders', 'customers', 'vendors', 'riders', 'accounts', 'transactions', 'payment-settings', 'disputes', 'audit', 'access', 'notifications'],
   SUPER_ADMIN: ['overview', 'orders', 'customers', 'vendors', 'riders', 'accounts', 'transactions', 'payment-settings', 'disputes', 'audit', 'access', 'notifications'],
   OPERATIONS_MANAGER: ['overview', 'orders', 'vendors', 'riders', 'disputes'],
-  FINANCE_ADMIN: ['overview', 'transactions', 'payment-settings'],
+  FINANCE_ADMIN: ['overview', 'transactions', 'payment-settings', 'disputes'],
   CUSTOMER_SUPPORT: ['overview', 'orders', 'customers', 'disputes'],
   VENDOR_MANAGER: ['overview', 'vendors'],
   RIDER_MANAGER: ['overview', 'riders'],
@@ -270,7 +270,7 @@ export default function AdminPage() {
           {view === 'payment-settings' && <PaymentSettingsView canManage={user.roles.some(role => role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'FINANCE_ADMIN')} />}
           {view === 'audit' && <AuditView query={auditQuery} />}
           {view === 'access' && <AccessView />}
-          {view === 'disputes' && <DisputesView userId={user.userId} canManage={user.roles.some(role => role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'OPERATIONS_MANAGER' || role === 'CUSTOMER_SUPPORT')} />}
+          {view === 'disputes' && <DisputesView userId={user.userId} canManage={user.roles.some(role => role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'OPERATIONS_MANAGER' || role === 'CUSTOMER_SUPPORT')} canReconcile={user.roles.some(role=>role==='ADMIN'||role==='SUPER_ADMIN'||role==='FINANCE_ADMIN')} />}
           {view === 'notifications' && <NotificationsView />}
           {reviewDialog&&<div className="modal-backdrop" role="presentation" onMouseDown={event=>{if(event.target===event.currentTarget)setReviewDialog(null);}}><section className="modal-card" role="dialog" aria-modal="true" aria-labelledby="review-title"><h2 id="review-title">{reviewDialog.status==='APPROVED'?'Approve':reviewDialog.status==='REJECTED'?'Reject':'Confirm'} {reviewDialog.type==='vendors'?'vendor':'rider'}</h2><p>{reviewDialog.status==='REJECTED'?'A reason is required and will be recorded.':'Confirm this decision.'}</p>{reviewDialog.status==='REJECTED'&&<textarea autoFocus value={reviewReason} onChange={event=>setReviewReason(event.target.value)} placeholder="Reason for rejection (at least 5 characters)" rows={4}/>}<div className="review-actions"><Button variant="outline" onClick={()=>setReviewDialog(null)}>Cancel</Button><Button onClick={submitReview} disabled={review.isPending||(reviewDialog.status==='REJECTED'&&reviewReason.trim().length<5)}>Confirm</Button></div></section></div>}
         </div>

@@ -189,10 +189,10 @@ tbody tr:hover{background:#fafbf9}
 .dispute-create{padding:18px;margin-bottom:14px}
 .dispute-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:17px}
 .dispute-form label,.dispute-editor label{display:grid;gap:6px;color:#536157;font-size:9px;font-weight:650}
-.dispute-form input,.dispute-form select,.dispute-form textarea,.dispute-editor select,.dispute-editor textarea{width:100%;border:1px solid var(--line);background:#fff;padding:8px;color:var(--ink);font-size:10px;outline:0;resize:vertical}
-.dispute-form input,.dispute-form select,.dispute-editor select{height:34px;padding:0 9px}
+.dispute-form input,.dispute-form select,.dispute-form textarea,.dispute-editor input,.dispute-editor select,.dispute-editor textarea{width:100%;border:1px solid var(--line);background:#fff;padding:8px;color:var(--ink);font-size:10px;outline:0;resize:vertical}
+.dispute-form input,.dispute-form select,.dispute-editor input,.dispute-editor select{height:34px;padding:0 9px}
 .dispute-form textarea,.dispute-editor textarea{line-height:1.55}
-.dispute-form input:focus,.dispute-form select:focus,.dispute-form textarea:focus,.dispute-editor select:focus,.dispute-editor textarea:focus{border-color:#88aa93}
+.dispute-form input:focus,.dispute-form select:focus,.dispute-form textarea:focus,.dispute-editor input:focus,.dispute-editor select:focus,.dispute-editor textarea:focus{border-color:#88aa93}
 .dispute-span{grid-column:1/-1}
 .dispute-form-footer{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:14px;padding-top:3px}
 .dispute-form-footer>span{font-size:9px;color:#879188}
