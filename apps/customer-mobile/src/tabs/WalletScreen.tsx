@@ -24,7 +24,7 @@ type Transaction = {
   order?: { id?: string|null; displayNumber?: number|null; vendor?: { name?: string|null }|null }|null;
 };
 type Filter = 'ALL' | 'PENDING' | 'FAILED' | 'SUCCESS' | 'REFUNDED';
-type WalletSummary={balanceMinor:number;currency:string;status:string;dva:{accountNumber:string|null;accountName:string|null;bankName:string|null;bankSlug:string|null;status:string;error:string|null}};
+type WalletSummary={balanceMinor:number;currency:string;status:string;dva?:{accountNumber:string|null;accountName:string|null;bankName:string|null;bankSlug:string|null;status:string;error:string|null}|null};
 const filters: { id: Filter; label: string }[] = [
   { id: 'ALL', label: 'All' },
   { id: 'PENDING', label: 'Pending' },
@@ -50,6 +50,7 @@ export default function WalletScreen({ token, demoMode, colors, onBack, onSignIn
   const [dvaError,setDvaError]=useState('');
   const [dvaRetryBusy,setDvaRetryBusy]=useState(false);
   const [loading, setLoading] = useState(!!token);
+  const [refreshing,setRefreshing]=useState(false);
   const [error, setError] = useState('');
   const [filter, setFilter] = useState<Filter>('ALL');
   const [balanceVisible, setBalanceVisible] = useState(true);
@@ -64,19 +65,25 @@ export default function WalletScreen({ token, demoMode, colors, onBack, onSignIn
 
   const refreshWallet=useCallback(async()=>{
     if(!token)return;
-    try{
-      const wallet=await api.get<WalletSummary>('/wallet',token);
+    setRefreshing(true);
+    const [walletResult,transactionsResult]=await Promise.allSettled([
+      api.get<WalletSummary>('/wallet',token),
+      api.get<Transaction[]>('/wallet/transactions',token),
+    ]);
+    const failures:string[]=[];
+    if(walletResult.status==='fulfilled'){
+      const wallet=walletResult.value;
       setBalanceMinor(wallet.balanceMinor);
       setBalanceAvailable(true);
       setBalanceFromApi(true);
-      setDva(wallet.dva);
-      setDvaError(wallet.dva.error??'');
-    }catch(reason){
-      const message=reason instanceof Error?reason.message:'Could not load wallet details.';
-      setBalanceAvailable(false);
-      setError(message);
-      setDvaError(message);
-    }
+      setDva(wallet.dva??null);
+      setDvaError(wallet.dva?.error??'');
+    }else failures.push(walletResult.reason instanceof Error?walletResult.reason.message:'Could not load wallet details.');
+    if(transactionsResult.status==='fulfilled')setTransactions(transactionsResult.value);
+    else failures.push(transactionsResult.reason instanceof Error?transactionsResult.reason.message:'Could not load transactions.');
+    setError(failures.join(' '));
+    if(walletResult.status==='rejected')setDvaError(failures[0]??'Could not load wallet details.');
+    setRefreshing(false);
   },[token]);
 
   useEffect(() => {
@@ -115,7 +122,7 @@ export default function WalletScreen({ token, demoMode, colors, onBack, onSignIn
     setLoading(true);
     setError('');
     api.get<WalletSummary>('/wallet',token)
-      .then(wallet=>{if(active){setBalanceMinor(wallet.balanceMinor);setBalanceAvailable(true);setBalanceFromApi(true);setDva(wallet.dva);setDvaError(wallet.dva.error??'');}})
+      .then(wallet=>{if(active){setBalanceMinor(wallet.balanceMinor);setBalanceAvailable(true);setBalanceFromApi(true);setDva(wallet.dva??null);setDvaError(wallet.dva?.error??'');}})
       .catch(reason=>{if(active){const message=reason instanceof Error?reason.message:'Could not load wallet balance.';setError(message);setDvaError(message);}});
     api.get<Transaction[]>('/wallet/transactions', token)
       .then(rows => { if (active) setTransactions(rows); })
@@ -129,7 +136,7 @@ export default function WalletScreen({ token, demoMode, colors, onBack, onSignIn
     let active=true;
     const timer=setInterval(()=>{
       void api.get<WalletSummary>('/wallet',token)
-        .then(wallet=>{if(active){setBalanceMinor(wallet.balanceMinor);setBalanceAvailable(true);setBalanceFromApi(true);setDva(wallet.dva);setDvaError(wallet.dva.error??'');}})
+        .then(wallet=>{if(active){setBalanceMinor(wallet.balanceMinor);setBalanceAvailable(true);setBalanceFromApi(true);setDva(wallet.dva??null);setDvaError(wallet.dva?.error??'');}})
         .catch(reason=>{if(active)setDvaError(reason instanceof Error?reason.message:'Could not refresh dedicated account status.');});
     },10000);
     return()=>{active=false;clearInterval(timer);};
@@ -227,7 +234,7 @@ export default function WalletScreen({ token, demoMode, colors, onBack, onSignIn
       <View style={s.balanceTop}>
         <View style={s.walletMark}><Ionicons name="card-outline" size={21} color="white"/></View>
         <View style={s.balanceHeading}><Text style={s.balanceCaption}>AVAILABLE BALANCE</Text><Text style={s.balanceCurrency}>NGN · {demoMode?'PREVIEW':'SMILE WALLET'}</Text></View>
-        {!demoMode&&token&&<Pressable accessibilityRole="button" accessibilityLabel="Refresh wallet balance" onPress={()=>void refreshWallet()} style={s.eyeButton}><Ionicons name="refresh-outline" size={20} color="white"/></Pressable>}
+        {!demoMode&&token&&<Pressable accessibilityRole="button" accessibilityLabel="Refresh wallet balance and transactions" disabled={refreshing} onPress={()=>void refreshWallet()} style={s.eyeButton}>{refreshing?<ActivityIndicator size="small" color="white"/>:<Ionicons name="refresh-outline" size={20} color="white"/>}</Pressable>}
         <View style={s.activeBadge}><View style={s.activeDot}/><Text style={s.activeText}>{balanceAvailable?'ACTIVE':token?'CHECKING':'GUEST'}</Text></View>
       </View>
       <View style={s.balanceValueRow}>

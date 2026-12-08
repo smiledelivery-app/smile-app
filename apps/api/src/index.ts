@@ -15,7 +15,7 @@ import { distanceKm, MAX_PENDING_RIDER_OFFERS, nearestEligibleRiders, rankRiders
 import { drivingRoute, geocode, geocodingConfigured, GoogleMapsError, placesConfigured, resolveAddressPlace, routesConfigured, routeDistances, suggestPlaces } from './google-map-service.js';
 import { createProofCode, proofSubject } from './proof-codes.js';
 import { createRiderNinUploadSignature, createRiderProfileImageUploadSignature, createVendorImageUploadSignature, MediaProviderError } from './media.js';
-import { PaystackAccountResolutionError, PaystackError, assignTitanDva, createPaystackCustomer, createPaystackRefund, createPaystackTransferRecipient, initiatePaystackTransfer, initializePaystackTransaction, listPaystackBanks, listTitanAccountTransactions, resolvePaystackBankAccount, verifyPaystackSignature, verifyPaystackTransaction } from './paystack.js';
+import { PaystackAccountResolutionError, PaystackError, assignTitanDva, createPaystackCustomer, createPaystackRefund, createPaystackTransferRecipient, initiatePaystackTransfer, initializePaystackTransaction, listPaystackBanks, listTitanAccountTransactions, requeryTitanAccount, resolvePaystackBankAccount, verifyPaystackSignature, verifyPaystackTransaction } from './paystack.js';
 import { buildCustomerWalletActivity, isCancelledOrRefundOrderStatus, parsePaystackWebhookDva, parsePaystackWebhookRefund, shouldAllowOrderPayment } from './payment-rules.js';
 import { checkPhoneVerification, PhoneVerificationError, PHONE_VERIFICATION_EXPIRY_MINUTES, sendPhoneVerification, type PhoneVerificationChannel, type PhoneVerificationProviderResponse } from './phone-verification.js';
 import { hasAdminPermission, isAdminRole, type AdminPermission } from './admin-permissions.js';
@@ -350,6 +350,7 @@ async function creditWallet(input:{userId:string;role:WalletRole;amountMinor:num
   return prisma.$transaction(tx=>creditWalletInTx(tx,input),{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
 }
 const titanWalletSyncAt=new Map<string,number>();
+const titanWalletRequeryAt=new Map<string,number>();
 async function syncTitanWallet(userId:string,role:WalletRole) {
   const wallet=await ensureWallet(userId,role);
   if(!wallet.dvaAccountNumber||!paystackSecret())return 0;
@@ -357,9 +358,15 @@ async function syncTitanWallet(userId:string,role:WalletRole) {
   if(Date.now()-lastSync<15_000)return 0;
   titanWalletSyncAt.set(syncKey,Date.now());
   try{
-  const prior=await prisma.walletTransaction.findMany({where:{walletId:wallet.id,type:'TOPUP'},select:{reference:true}});
-  const knownReferences=new Set(prior.map(item=>item.reference.replace(/^paystack_/,'')));
-  const transactions=await listTitanAccountTransactions(wallet.dvaAccountNumber,paystackSecret(),fetch,knownReferences);
+  if(wallet.dvaBankSlug&&(Date.now()-(titanWalletRequeryAt.get(syncKey)??0)>=10*60_000)){
+    try{
+      await requeryTitanAccount(wallet.dvaAccountNumber,wallet.dvaBankSlug,paystackSecret());
+      titanWalletRequeryAt.set(syncKey,Date.now());
+    }catch(error){
+      console.warn(JSON.stringify({event:'titan_wallet_requery_failed',role,errorType:error instanceof Error?error.name:'unknown',message:error instanceof Error?error.message:'Unknown Paystack error'}));
+    }
+  }
+  const transactions=await listTitanAccountTransactions(wallet.dvaAccountNumber,paystackSecret(),fetch);
   let credited=0;
   for(const tx of transactions){
     if(tx.currency!=='NGN'||tx.status.toLowerCase()!=='success')continue;
