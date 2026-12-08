@@ -1923,7 +1923,7 @@ app.post(['/webhooks/paystack','/api/v1/webhooks/paystack'],async(req:RawRequest
       if((verified.channel==='dedicated_nuban'&&purpose!=='wallet_topup')||(purpose===''&&Boolean(verified.customerCode))) {
         let wallet=verified.receiverAccountNumber?await prisma.wallet.findUnique({where:{dvaAccountNumber:verified.receiverAccountNumber},select:{id:true,userId:true,role:true,dvaAccountNumber:true,paystackCustomerCode:true}}):null;
         if(!wallet&&verified.customerCode)wallet=await prisma.wallet.findUnique({where:{paystackCustomerCode:verified.customerCode},select:{id:true,userId:true,role:true,dvaAccountNumber:true,paystackCustomerCode:true}});
-        if(wallet&&isWalletRole(wallet.role))await reconcileTitanTransaction(wallet,verified.reference,verified);
+        if(wallet&&isWalletRole(wallet.role))await reconcileTitanTransaction({...wallet,role:wallet.role as WalletRole},verified.reference,verified);
       }
       if(purpose==='order_payment'&&userId&&orderId) {
         const outcome=await prisma.$transaction(async tx=>{
