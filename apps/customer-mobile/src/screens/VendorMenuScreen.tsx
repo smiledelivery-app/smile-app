@@ -93,7 +93,6 @@ export default function VendorMenuScreen({
 }:Props){
   const [selected,setSelected]=useState<Product|null>(null);
   const [choices,setChoices]=useState<Record<string,number>>({});
-  const [quantities,setQuantities]=useState<Record<string,number>>({});
   const [activeTab,setActiveTab]=useState<'Menu'|'Reviews'|'Info'>('Menu');
   const c=dark?darkColors:lightColors;
   const p=customerPalette(c);
@@ -103,7 +102,6 @@ export default function VendorMenuScreen({
   const vendorCoordinates=vendor?.latitude==null||vendor.longitude==null?null:{latitude:vendor.latitude,longitude:vendor.longitude};
   const km=vendorCoordinates&&userLocation?distanceInKm(userLocation,vendorCoordinates):null;
   const distance=km===null?'Set location':`${km.toFixed(1)} km`;
-  const adjustQuantity=(productId:string,delta:number)=>setQuantities(current=>({...current,[productId]:Math.max(1,(current[productId]??1)+delta)}));
   const shareVendor=()=>{if(vendor)void Share.share({message:`${vendor.name} · ${vendor.neighborhood} on Smile`});};
   useEffect(()=>{
     if(!initialProductId||loading)return;
@@ -215,16 +213,8 @@ export default function VendorMenuScreen({
               <Text style={s.qtyValue}>{choices[addon.id]??0}</Text>
               <Pressable accessibilityRole="button" accessibilityLabel={`Add one ${addon.name}`} style={s.qty} onPress={()=>setChoices(current=>({...current,[addon.id]:(current[addon.id]??0)+1}))}><Text style={s.qtyLabel}>+</Text></Pressable>
             </View>)}
-            <View style={s.modalQuantity}>
-              <Text style={s.modalSubtitle}>Quantity</Text>
-              <View style={s.quantity}>
-                <Pressable accessibilityRole="button" accessibilityLabel="Decrease quantity" onPress={()=>adjustQuantity(selected.id,-1)} style={s.qty}><Text style={s.qtyLabel}>−</Text></Pressable>
-                <Text style={s.qtyValue}>{quantities[selected.id]??1}</Text>
-                <Pressable accessibilityRole="button" accessibilityLabel="Increase quantity" onPress={()=>adjustQuantity(selected.id,1)} style={s.qty}><Text style={s.qtyLabel}>+</Text></Pressable>
-              </View>
-            </View>
-            <Pressable accessibilityRole="button" style={s.addConfirm} onPress={()=>{onAdd(selected,(selected.addons??[]).filter(addon=>(choices[addon.id]??0)>0).map(addon=>({addon,quantity:choices[addon.id]})),quantities[selected.id]??1);setSelected(null);}}>
-              <Text style={s.addConfirmText}>Add to cart · {money(price(selected)*(quantities[selected.id]??1))}</Text>
+            <Pressable accessibilityRole="button" style={s.addConfirm} onPress={()=>{onAdd(selected,(selected.addons??[]).filter(addon=>(choices[addon.id]??0)>0).map(addon=>({addon,quantity:choices[addon.id]})));setSelected(null);}}>
+              <Text style={s.addConfirmText}>Add to cart · {money(price(selected))}</Text>
             </Pressable>
           </View>}
         </View>
@@ -261,7 +251,7 @@ const styles=(colors:AppColors)=>{
     bottomCartBar:{position:'absolute',left:0,right:0,bottom:0,paddingHorizontal:customerSpace.lg,paddingTop:10,paddingBottom:Platform.OS==='ios'?24:14,backgroundColor:c.canvas,borderTopWidth:1,borderTopColor:c.border,shadowColor:'#000',shadowOffset:{width:0,height:-3},shadowOpacity:.12,shadowRadius:8,elevation:8},
     bottomCartButton:{minHeight:50,flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:10,paddingHorizontal:16,borderRadius:customerRadius.md,backgroundColor:c.primary},bottomCartButtonPressed:{opacity:.85},bottomCartBadge:{minWidth:24,height:24,borderRadius:12,backgroundColor:'rgba(255,255,255,.25)',alignItems:'center',justifyContent:'center',paddingHorizontal:6},bottomCartBadgeText:{fontSize:12,fontWeight:'900',color:'#fff'},bottomCartText:{flex:1,fontSize:13,fontWeight:'800',color:'#fff'},bottomCartTotal:{fontSize:13,fontWeight:'900',color:'#fff'},
     modalOverlay:{flex:1,justifyContent:'flex-end',backgroundColor:'rgba(0,0,0,.42)'},modalBackdrop:{...StyleSheet.absoluteFill},modalSheet:{paddingHorizontal:customerSpace.lg,paddingTop:customerSpace.lg,paddingBottom:Platform.OS==='ios'?28:customerSpace.lg,borderTopLeftRadius:customerRadius.lg,borderTopRightRadius:customerRadius.lg,backgroundColor:c.surface},modalHeader:{flexDirection:'row',alignItems:'center',marginBottom:customerSpace.md},modalCopy:{flex:1},modalTitle:{fontSize:17,fontWeight:'900',color:c.ink},modalSubtitle:{fontSize:11,lineHeight:16,color:c.muted,marginTop:3},modalClose:{width:34,height:34,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.pill,backgroundColor:c.surfaceAlt},
-    extraRow:{minHeight:54,flexDirection:'row',alignItems:'center',gap:11,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:c.border},extraCopy:{flex:1},qty:{width:34,height:34,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.pill,backgroundColor:c.primarySoft},qtyLabel:{fontSize:18,fontWeight:'900',color:c.primary},qtyValue:{minWidth:18,textAlign:'center',fontSize:13,fontWeight:'900',color:c.ink},modalQuantity:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingVertical:customerSpace.md,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:c.border},quantity:{flexDirection:'row',alignItems:'center',gap:10},
+    extraRow:{minHeight:54,flexDirection:'row',alignItems:'center',gap:11,borderTopWidth:StyleSheet.hairlineWidth,borderTopColor:c.border},extraCopy:{flex:1},qty:{width:34,height:34,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.pill,backgroundColor:c.primarySoft},qtyLabel:{fontSize:18,fontWeight:'900',color:c.primary},qtyValue:{minWidth:18,textAlign:'center',fontSize:13,fontWeight:'900',color:c.ink},
     addConfirm:{minHeight:48,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.sm,backgroundColor:c.primary,marginTop:customerSpace.sm},addConfirmText:{fontSize:13,fontWeight:'900',color:'#fff'},
   });
 };

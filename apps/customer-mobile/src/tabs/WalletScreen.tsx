@@ -125,13 +125,13 @@ export default function WalletScreen({ token, demoMode, colors, onBack, onSignIn
   }, [demoMode, token]);
 
   useEffect(()=>{
-    if(demoMode||!token||dva?.status!=='PENDING')return;
+    if(demoMode||!token)return;
     let active=true;
     const timer=setInterval(()=>{
       void api.get<WalletSummary>('/wallet',token)
         .then(wallet=>{if(active){setBalanceMinor(wallet.balanceMinor);setBalanceAvailable(true);setBalanceFromApi(true);setDva(wallet.dva);setDvaError(wallet.dva.error??'');}})
         .catch(reason=>{if(active)setDvaError(reason instanceof Error?reason.message:'Could not refresh dedicated account status.');});
-    },5000);
+    },10000);
     return()=>{active=false;clearInterval(timer);};
   },[demoMode,token,dva?.status]);
 
@@ -227,6 +227,7 @@ export default function WalletScreen({ token, demoMode, colors, onBack, onSignIn
       <View style={s.balanceTop}>
         <View style={s.walletMark}><Ionicons name="card-outline" size={21} color="white"/></View>
         <View style={s.balanceHeading}><Text style={s.balanceCaption}>AVAILABLE BALANCE</Text><Text style={s.balanceCurrency}>NGN · {demoMode?'PREVIEW':'SMILE WALLET'}</Text></View>
+        {!demoMode&&token&&<Pressable accessibilityRole="button" accessibilityLabel="Refresh wallet balance" onPress={()=>void refreshWallet()} style={s.eyeButton}><Ionicons name="refresh-outline" size={20} color="white"/></Pressable>}
         <View style={s.activeBadge}><View style={s.activeDot}/><Text style={s.activeText}>{balanceAvailable?'ACTIVE':token?'CHECKING':'GUEST'}</Text></View>
       </View>
       <View style={s.balanceValueRow}>

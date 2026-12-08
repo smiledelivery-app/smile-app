@@ -12,18 +12,20 @@ import { vendorRadius, vendorSpace, vendorType } from '../theme/vendor';
 
 type Bank={name:string;code:string};
 type WalletTransaction={id:string;type:string;direction:string;status:string;amountMinor:number;balanceAfter:number;reference:string;orderId:string|null;createdAt:string};
-type WalletData={vendorStatus?:string;riderStatus?:string;balanceMinor:number;currency:string;status:string;payoutAccount:{accountLast4:string|null;accountName:string|null;bankName:string|null;bankCode:string|null;status:string};transactions:WalletTransaction[]};
+type WalletData={vendorStatus?:string;riderStatus?:string;balanceMinor:number;currency:string;status:string;dva:{accountNumber:string|null;accountName:string|null;bankName:string|null;status:string;error:string|null};payoutAccount:{accountLast4:string|null;accountName:string|null;bankName:string|null;bankCode:string|null;status:string};transactions:WalletTransaction[]};
 type HistoryFilter='ALL'|'PENDING'|'SUCCESS'|'FAILED';
 const historyFilters:HistoryFilter[]=['ALL','PENDING','SUCCESS','FAILED'];
 
 export default function VendorWalletScreen({token,colors:c,role='VENDOR'}:{token:string;colors:AppColors;role?:'VENDOR'|'RIDER'}){
   const insets=useSafeAreaInsets();
-  const s=styles(c);const [wallet,setWallet]=useState<WalletData|null>(null);const [loading,setLoading]=useState(true);const [error,setError]=useState('');const [historyError,setHistoryError]=useState('');const [notice,setNotice]=useState('');const [visible,setVisible]=useState(true);
+  const s=styles(c);const [wallet,setWallet]=useState<WalletData|null>(null);const [loading,setLoading]=useState(true);const [refreshing,setRefreshing]=useState(false);const [error,setError]=useState('');const [historyError,setHistoryError]=useState('');const [notice,setNotice]=useState('');const [visible,setVisible]=useState(true);
   const [banks,setBanks]=useState<Bank[]>([]);const [payoutModal,setPayoutModal]=useState(false);const [bankModal,setBankModal]=useState(false);const [bankLoading,setBankLoading]=useState(false);const [bankSearch,setBankSearch]=useState('');const [bank,setBank]=useState<Bank|null>(null);const [accountNumber,setAccountNumber]=useState('');const [accountBusy,setAccountBusy]=useState(false);const [withdrawModal,setWithdrawModal]=useState(false);const [withdrawAmount,setWithdrawAmount]=useState('');const [withdrawBusy,setWithdrawBusy]=useState(false);
   const [historyFilter,setHistoryFilter]=useState<HistoryFilter>('ALL');
 
   const load=useCallback(async(quiet=false)=>{if(!quiet)setLoading(true);setError('');setHistoryError('');try{setWallet(await api.get<WalletData>(role==='VENDOR'?'/vendor/wallet':'/rider/wallet',token));}catch(e){setError(e instanceof Error?e.message:role==='VENDOR'?'Could not load your vendor wallet.':'Could not load your rider wallet.');}finally{if(!quiet)setLoading(false);}},[token,role]);
   useEffect(()=>{void load();},[load]);
+  useEffect(()=>{const timer=setInterval(()=>void load(true),5000);return()=>clearInterval(timer);},[load]);
+  const refresh=async()=>{setRefreshing(true);try{await load(true);}finally{setRefreshing(false);}};
   useEffect(()=>{if(wallet?.payoutAccount.bankCode&&wallet.payoutAccount.bankName)setBank({code:wallet.payoutAccount.bankCode,name:wallet.payoutAccount.bankName});},[wallet?.payoutAccount.bankCode,wallet?.payoutAccount.bankName]);
 
   const openBanks=async()=>{setBankSearch('');setBankModal(true);if(banks.length)return;setBankLoading(true);try{setBanks(await api.get<Bank[]>(role==='VENDOR'?'/vendor/wallet/banks':'/rider/payout-banks',token));}catch(e){setError(e instanceof Error?e.message:'Could not load supported banks.');setBankModal(false);}finally{setBankLoading(false);}};
@@ -41,7 +43,7 @@ export default function VendorWalletScreen({token,colors:c,role='VENDOR'}:{token
     return rows.filter(row=>['FAILED','REVERSED','CANCELLED','DECLINED'].includes(row.status.toUpperCase()));
   },[wallet?.transactions,historyFilter]);
   const filteredBanks=useMemo(()=>{const query=bankSearch.trim().toLocaleLowerCase();return banks.filter(item=>item.name.toLocaleLowerCase().includes(query)||item.code.toLocaleLowerCase().includes(query));},[banks,bankSearch]);
-  return <View style={s.screen}><View style={s.fixedHeader}><View style={s.headingRow}><View><Text style={s.kicker}>{role==='VENDOR'?'STORE FINANCES':'RIDER FINANCES'}</Text><Text style={s.title}>Wallet</Text><Text style={s.subtitle}>Your role's earnings and payouts.</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Refresh wallet" onPress={()=>void load()} style={s.refresh}><Ionicons name="refresh-outline" size={21} color={c.green}/></Pressable></View></View><ScrollView contentContainerStyle={s.page}>
+  return <View style={s.screen}><View style={s.fixedHeader}><View style={s.headingRow}><View><Text style={s.kicker}>{role==='VENDOR'?'STORE FINANCES':'RIDER FINANCES'}</Text><Text style={s.title}>Wallet</Text><Text style={s.subtitle}>Your role's earnings and payouts.</Text></View><Pressable accessibilityRole="button" accessibilityLabel="Refresh wallet" disabled={refreshing} onPress={()=>void refresh()} style={s.refresh}>{refreshing?<ActivityIndicator size="small" color={c.green}/>:<Ionicons name="refresh-outline" size={21} color={c.green}/>}</Pressable></View></View><ScrollView contentContainerStyle={s.page}>
     {error?<View accessibilityRole="alert" style={s.errorBox}><Text style={s.error}>{error}</Text></View>:null}
     {notice?<View style={s.notice}><Text style={s.noticeText}>{notice}</Text><Pressable accessibilityRole="button" accessibilityLabel="Dismiss message" onPress={()=>setNotice('')}><Ionicons name="close" size={19} color={c.green}/></Pressable></View>:null}
     {loading&&!wallet?<ActivityIndicator style={{margin:28}} color={c.green}/>:wallet&&<>
@@ -55,6 +57,11 @@ export default function VendorWalletScreen({token,colors:c,role='VENDOR'}:{token
         <Text style={s.balance}>{visible?formatMoney(wallet.balanceMinor):'••••••••'}</Text>
         <Text style={s.balanceNote}>Earnings settle after completed deliveries</Text>
         <View style={s.balanceFoot}><View style={s.balanceStatus}><View style={s.balanceStatusDot}/><Text style={s.balanceStatusText}>Wallet active</Text></View><View style={s.balanceSecure}><Ionicons name="shield-checkmark-outline" size={14} color="#E3EFE6"/><Text style={s.balanceSecureText}>Secured</Text></View></View>
+      </View>
+
+      <View style={s.card}>
+        <View style={s.sectionTop}><View style={s.sectionIcon}><Ionicons name="business-outline" size={20} color={c.green}/></View><View style={s.flex}><Text style={s.sectionTitle}>Add money by bank transfer</Text><Text style={s.copy}>Your personal Smile wallet account</Text></View>{wallet.dva.status==='ACTIVE'&&wallet.dva.accountNumber?<View style={[s.statusPill,s.statusGood]}><Text style={s.statusText}>ACTIVE</Text></View>:null}</View>
+        {wallet.dva.status==='ACTIVE'&&wallet.dva.accountNumber?<View style={{marginTop:12}}><Text style={s.copyStrong}>{wallet.dva.bankName??'Titan bank account'}</Text><Text selectable style={{fontSize:23,fontWeight:'900',color:c.ink,letterSpacing:1,marginTop:5}}>{wallet.dva.accountNumber}</Text><Text selectable style={s.copyStrong}>{wallet.dva.accountName??'Account name unavailable'}</Text><Text style={[s.copy,{marginTop:8}]}>Transfer to this account to fund your {role==='VENDOR'?'vendor':'rider'} wallet. Your balance updates after Paystack confirms the transfer.</Text></View>:<View style={{flexDirection:'row',alignItems:'center',gap:9,marginTop:12}}>{wallet.dva.status==='PENDING'&&<ActivityIndicator color={c.green}/>}<Text style={s.copy}>{wallet.dva.error|| (wallet.dva.status==='FAILED'?'Titan account setup failed. Refresh to retry account setup.':'Setting up your Paystack Titan account…')}</Text></View>}
       </View>
 
       <View style={s.quickActions}>

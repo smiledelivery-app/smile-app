@@ -12,6 +12,7 @@ export type PaystackVerification={reference:string;amountMinor:number;status:str
 export type PaystackBank={name:string;code:string};
 export type PaystackTransfer={reference:string;transferCode:string|null;status:string};
 export type PaystackRefund={id:string|null;status:string;amountMinor:number|null;transactionReference:string|null};
+export type PaystackListedTransaction={id:string|number;reference:string;status:string;amount:number;currency:string;channel:string|null;paidAt:string|null;createdAt:string|null;customerCode:string|null};
 
 function readString(value:unknown) { return typeof value==='string'?value:null; }
 function readRecord(value:unknown):Record<string,unknown> { return value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{}; }
@@ -44,6 +45,25 @@ export async function verifyPaystackTransaction(reference:string,secret:string,f
   if(!Number.isSafeInteger(amountMinor)||amountMinor<1) throw new PaystackError('Paystack returned an invalid amount.');
   const customer=readRecord(data.customer),authorization=readRecord(data.authorization);
   return {reference:readString(data.reference)??reference,amountMinor,status:readString(data.status)??'',metadata:readRecord(data.metadata),channel:readString(data.channel),customerCode:readString(customer.customer_code),accountNumber:readString(authorization.account_number)};
+}
+
+/** Lists successful transfers credited to one assigned Titan virtual account. */
+export async function listTitanAccountTransactions(accountNumber:string,secret:string,fetcher?:typeof fetch,knownReferences:ReadonlySet<string>=new Set()):Promise<PaystackListedTransaction[]> {
+  const rows:PaystackListedTransaction[]=[];
+  for(let page=1;page<=20;page++){
+    const query=new URLSearchParams({virtual_account_number:accountNumber,status:'success',per_page:'100',page:String(page)});
+    const response=await request<unknown>(`/transaction?${query.toString()}`,secret,{},fetcher);
+    const data=Array.isArray(response)?response:[];
+    let pageHasNewTransaction=false;
+    for(const value of data){
+      const row=readRecord(value),customer=readRecord(row.customer);
+      if(typeof row.reference!=='string'||typeof row.amount!=='number'||!Number.isSafeInteger(row.amount)||row.amount<1)continue;
+      if(!knownReferences.has(row.reference))pageHasNewTransaction=true;
+      rows.push({id:typeof row.id==='string'||typeof row.id==='number'?row.id:row.reference,reference:row.reference,status:typeof row.status==='string'?row.status:'',amount:row.amount,currency:typeof row.currency==='string'?row.currency:'NGN',channel:typeof row.channel==='string'?row.channel:null,paidAt:typeof row.paid_at==='string'?row.paid_at:null,createdAt:typeof row.created_at==='string'?row.created_at:null,customerCode:typeof customer.customer_code==='string'?customer.customer_code:null});
+    }
+    if(!data.length||data.length<100||!pageHasNewTransaction)break;
+  }
+  return rows;
 }
 
 export async function createPaystackCustomer(input:{email:string;firstName:string;lastName:string;phone?:string|null},secret:string,fetcher?:typeof fetch) {

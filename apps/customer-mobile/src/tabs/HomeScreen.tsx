@@ -211,7 +211,7 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
       if(item.type==='popular')return <Pressable accessibilityRole="button" accessibilityHint={`Browse ${item.entry.vendor.name}'s menu`} onPress={()=>onOpen(item.entry.vendor)} style={s.popularCard}>
         <SafeItemImage productImage={item.entry.product.imageUrl} storeImage={item.entry.vendor.image} style={s.popularImage} fallbackStyle={s.popularFallback} iconColor={c.primary} iconSize={24}/>
         <View style={s.popularDetails}><Text numberOfLines={1} style={s.popularName}>{item.entry.product.name}</Text><Text numberOfLines={1} style={s.popularVendor}>{item.entry.vendor.name}</Text><Text style={s.popularPrice}>{money(item.entry.product.priceMinor)}</Text></View>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Choose ${item.entry.product.name}`} onPress={event=>{event.stopPropagation();onOpenProduct(item.entry.vendor,item.entry.product.id);}} style={s.popularAdd}><Ionicons name="add" size={24} color={c.onPrimary}/></Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Choose ${item.entry.product.name}`} onPress={event=>{event.stopPropagation();onOpenProduct(item.entry.vendor,item.entry.product.id);}} style={s.popularAdd}><Ionicons name="add" size={16} color={c.onPrimary}/></Pressable>
       </Pressable>;
 
       if(item.type==='popular-error')return <Text style={s.softError}>{popularError}</Text>;
@@ -304,9 +304,9 @@ const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   ratingText:{fontSize:10,fontWeight:'800',color:c.ink},
   meta:{fontSize:10,lineHeight:15,color:c.muted,marginTop:4},
   deliveryMeta:{fontSize:10,lineHeight:15,fontWeight:'700',color:c.primary,marginTop:5},
-  popularCard:{minHeight:108,flexDirection:'row',alignItems:'center',gap:11,overflow:'hidden',marginHorizontal:customerSpace.lg,marginBottom:0,padding:10,borderWidth:1,borderColor:c.border,borderRadius:customerRadius.md,backgroundColor:c.surface},
-  popularImage:{width:82,height:82,borderRadius:customerRadius.sm,backgroundColor:c.surfaceAlt},
-  popularFallback:{width:82,height:82,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.sm,backgroundColor:c.primarySoft},
+  popularCard:{minHeight:82,flexDirection:'row',alignItems:'center',gap:10,overflow:'hidden',marginHorizontal:customerSpace.lg,marginBottom:0,paddingVertical:8,borderBottomWidth:1,borderBottomColor:c.border,backgroundColor:c.surface},
+  popularImage:{width:64,height:64,borderRadius:customerRadius.sm,backgroundColor:c.surfaceAlt},
+  popularFallback:{width:64,height:64,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.sm,backgroundColor:c.primarySoft},
   popularDetails:{flex:1,minWidth:0,paddingVertical:5},
   popularName:{fontSize:13,lineHeight:17,fontWeight:'800',color:c.ink},
   popularVendor:{fontSize:11,lineHeight:15,color:c.muted,marginTop:3},
@@ -315,9 +315,9 @@ const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   inlineStateText:{flex:1,fontSize:11,lineHeight:16,color:c.muted},
   softError:{fontSize:10,lineHeight:15,color:c.danger,marginHorizontal:customerSpace.lg,marginTop:8},
   count:{fontSize:10,lineHeight:15,color:c.muted},
-  vendorRow:{minHeight:98,flexDirection:'row',alignItems:'center',gap:12,padding:11,marginHorizontal:customerSpace.lg,marginTop:9,borderWidth:1,borderColor:c.border,borderRadius:customerRadius.md,backgroundColor:c.surface},
-  vendorImage:{width:72,height:72,borderRadius:customerRadius.sm,backgroundColor:c.surfaceAlt},
-  vendorFallback:{width:72,height:72,borderRadius:customerRadius.sm,alignItems:'center',justifyContent:'center',backgroundColor:c.primarySoft},
+  vendorRow:{minHeight:76,flexDirection:'row',alignItems:'center',gap:10,paddingVertical:8,marginHorizontal:customerSpace.lg,marginTop:0,borderBottomWidth:1,borderBottomColor:c.border,backgroundColor:c.surface},
+  vendorImage:{width:56,height:56,borderRadius:customerRadius.sm,backgroundColor:c.surfaceAlt},
+  vendorFallback:{width:56,height:56,borderRadius:customerRadius.sm,alignItems:'center',justifyContent:'center',backgroundColor:c.primarySoft},
   vendorCopy:{flex:1,minWidth:0},
   demoTag:{fontSize:8,lineHeight:12,fontWeight:'900',letterSpacing:.7,color:c.accent,marginTop:5},
   pressed:{opacity:.82},
@@ -330,7 +330,7 @@ const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   stateText:{fontSize:11,lineHeight:17,color:c.muted,textAlign:'center',marginTop:4},
   retry:{minHeight:40,justifyContent:'center',paddingHorizontal:16,borderRadius:customerRadius.sm,backgroundColor:c.primary,marginTop:12},
   retryText:{fontSize:11,fontWeight:'800',color:c.onPrimary},
-  popularAdd:{width:42,height:42,alignItems:'center',justifyContent:'center',borderRadius:21,backgroundColor:c.primary},
+  popularAdd:{width:28,height:28,alignItems:'center',justifyContent:'center',borderRadius:14,backgroundColor:c.primary},
   footer:{height:18},
 });
 

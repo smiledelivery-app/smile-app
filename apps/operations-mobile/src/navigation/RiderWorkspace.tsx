@@ -40,7 +40,7 @@ type Props = {
 
 export default function RiderWorkspace(p: Props) {
   const [tab, setTab] = useState<RiderTab>('home');
-  const [activityTab,setActivityTab]=useState<'incoming'|'completed'|'cancelled'>('incoming');
+  const [activityTab,setActivityTab]=useState<'pending'|'ongoing'>('pending');
   const tabHistory=useRef<RiderTab[]>([]);
   const navigateToTab=(next:RiderTab)=>{if(next===tab)return;if(next==='home')tabHistory.current=[];else tabHistory.current=[...tabHistory.current.slice(-19),tab];setTab(next);};
   const [notificationsOpen,setNotificationsOpen]=useState(false);
@@ -88,10 +88,14 @@ export default function RiderWorkspace(p: Props) {
         {p.notice?<Text style={s.notice}>{p.notice}</Text>:null}
         {p.locationPermissionNeeded?<LocationPermissionNote message={p.locationMessage} onOpenSettings={p.onOpenSettings} c={c}/>:null}
         {p.error?<OrderSectionNote text={p.error} c={c} error/>:null}
-        <View style={{flexDirection:'row',padding:4,backgroundColor:c.cream,borderRadius:12}}>{(['incoming','completed','cancelled'] as const).map(key=><Pressable key={key} accessibilityRole="tab" accessibilityState={{selected:activityTab===key}} onPress={()=>setActivityTab(key)} style={{flex:1,minHeight:42,alignItems:'center',justifyContent:'center',borderRadius:9,backgroundColor:activityTab===key?c.card:'transparent'}}><Text style={{color:activityTab===key?c.green:c.muted,fontWeight:activityTab===key?'900':'700',fontSize:12,textTransform:'capitalize'}}>{key}</Text></Pressable>)}</View>
-        {activityTab==='incoming'?(!online?<Empty title="You're offline" body="Go live to receive incoming delivery offers." c={c}/>:approved&&p.loading?<ActivityIndicator style={s.loader} color={c.green}/>:p.offers.length?p.offers.map(offer=><OfferCard key={offer.id} offer={offer} busy={p.busy===offer.id} dark={c.isDark} colors={c} onAccept={p.onAccept} onReject={p.onReject}/>):<SearchingForOrders c={c}/>)}
-        {activityTab==='completed'?(p.deliveries.filter(delivery=>delivery.status==='DELIVERED').length?p.deliveries.filter(delivery=>delivery.status==='DELIVERED').map(delivery=><View key={delivery.id} style={{padding:14,backgroundColor:c.card,borderBottomWidth:1,borderColor:c.line}}><Text style={{color:c.ink,fontWeight:'900'}}>Order {delivery.order.displayNumber??delivery.order.id.slice(-8)}</Text><Text style={{color:c.muted,fontSize:12,marginTop:5}}>{delivery.order.vendor.name} · Completed</Text></View>):<MotorbikeEmpty message="Completed deliveries will appear here." c={c} deliveryIllustration/>):null}
-        {activityTab==='cancelled'?<Empty title="No cancelled orders" body="Cancelled deliveries will appear here." c={c}/>:null}
+        <View style={{flexDirection:'row',padding:4,backgroundColor:c.mint,borderRadius:10}}>{(['pending','ongoing'] as const).map(key=><Pressable key={key} accessibilityRole="tab" accessibilityState={{selected:activityTab===key}} onPress={()=>setActivityTab(key)} style={{flex:1,minHeight:44,alignItems:'center',justifyContent:'center',borderRadius:7,backgroundColor:activityTab===key?c.green:'transparent'}}><Text style={{color:activityTab===key?'#FFFFFF':c.green,fontWeight:activityTab===key?'800':'600',fontSize:14}}>{key==='pending'?'Pending Orders':'Ongoing Orders'}</Text></Pressable>)}</View>
+        {activityTab==='pending'&&!online&&<MotorbikeEmpty message="You are offline" c={c}/>}
+        {activityTab==='pending'&&online&&!approved&&<MotorbikeEmpty message="Rider access is pending" c={c}/>}
+        {activityTab==='pending'&&online&&approved&&p.loading&&<ActivityIndicator style={s.loader} color={c.green}/>}
+        {activityTab==='pending'&&online&&approved&&!p.loading&&p.offers.map(offer=><OfferCard key={offer.id} offer={offer} busy={p.busy===offer.id} dark={c.isDark} colors={c} onAccept={p.onAccept} onReject={p.onReject}/>)}
+        {activityTab==='pending'&&online&&approved&&!p.loading&&!p.offers.length&&<MotorbikeEmpty message="No Pending Orders" c={c} deliveryIllustration/>}
+        {activityTab==='ongoing'&&active.length>0&&active.map(delivery=><OngoingOrderCard key={delivery.id} delivery={delivery} token={p.token} colors={c} busy={p.busy===delivery.id} completionCode={p.completionCodes[delivery.id]??''} onCompletionCode={value=>p.onCode(delivery.id,value)} onComplete={()=>p.onComplete(delivery)} onRefresh={p.onReload} onCancel={(reason,details)=>p.onCancel(delivery.id,reason,details)} onMessageCustomer={()=>setChatDeliveryId(delivery.id)}/>)}
+        {activityTab==='ongoing'&&!active.length&&<MotorbikeEmpty message="No Ongoing Orders" c={c} deliveryIllustration/>}
       </ScrollView>}
       {tab==='offers'&&<ScrollView contentContainerStyle={s.content} refreshControl={<RefreshControl refreshing={p.loading} onRefresh={p.onReload} tintColor={c.green} colors={[c.green]}/> }><RiderDeliverySnapshot activeCount={active.length} offerCount={p.offers.length} deliveryCount={p.deliveries.length} loading={p.loading} onRefresh={p.onReload} colors={c}/>{p.notice?<Text style={s.notice}>{p.notice}</Text>:null}{p.locationPermissionNeeded?<LocationPermissionNote message={p.locationMessage} onOpenSettings={p.onOpenSettings} c={c}/>:null}{p.error?<OrderSectionNote text={p.error} c={c} error/>:null}{!online?<Empty title="You're offline" body="Go online to receive available offers." c={c}/>:approved&&p.loading?<ActivityIndicator style={s.loader} color={c.green}/>:approved&&p.offers.length?p.offers.map(offer=><OfferCard key={offer.id} offer={offer} busy={p.busy===offer.id} dark={c.isDark} colors={c} onAccept={p.onAccept} onReject={p.onReject}/>):approved?<SearchingForOrders c={c}/>:<Empty title="No new orders" body="New delivery offers will appear here when available." c={c}/>}</ScrollView>}
       {tab==='deliveries'&&<RiderDeliverySummary deliveries={approved?p.deliveries:[]} loading={approved&&p.loading} error={approved?p.error:''} colors={c} onRetry={p.onReload}/>}
@@ -230,18 +234,18 @@ const dashboardStyles=(c:AppColors)=>StyleSheet.create({
   snapshotValue:{fontSize:18,fontWeight:'900',color:c.ink},
   snapshotLabel:{fontSize:10,fontWeight:'700',color:c.muted},
   snapshotDivider:{width:1,height:26,backgroundColor:c.line},
-  homeHeader:{paddingHorizontal:16,paddingTop:10,paddingBottom:12,gap:11,backgroundColor:c.paper,borderBottomWidth:1,borderBottomColor:c.line},
+  homeHeader:{paddingHorizontal:22,paddingTop:20,paddingBottom:20,gap:12,backgroundColor:c.paper,borderBottomWidth:1,borderBottomColor:c.line},
   homeHeaderTop:{flexDirection:'row',alignItems:'center',gap:10},
-  riderMark:{width:42,height:42,alignItems:'center',justifyContent:'center',borderRadius:14,backgroundColor:c.mint},
+  riderMark:{display:'none',width:0,height:0},
   greeting:{flex:1,minWidth:0,gap:2},
-  greetingEyebrow:{color:c.green,fontSize:8,fontWeight:'900',letterSpacing:1.15},
+  greetingEyebrow:{display:'none',color:c.green,fontSize:8,fontWeight:'900',letterSpacing:1.15},
   greetingTitle:{color:c.ink,fontSize:20,fontWeight:'900',letterSpacing:-.3},
   iconButton:{position:'relative',width:42,height:42,alignItems:'center',justifyContent:'center',borderWidth:1,borderColor:c.line,borderRadius:14,backgroundColor:c.card},
   unreadDot:{position:'absolute',top:7,right:7,width:8,height:8,borderRadius:4,borderWidth:1.5,borderColor:c.card,backgroundColor:'#d66b45'},
-  homeHeaderBottom:{minHeight:62,flexDirection:'row',alignItems:'center',gap:11,paddingHorizontal:13,borderWidth:1,borderColor:c.line,borderRadius:16,backgroundColor:c.card},
+  homeHeaderBottom:{minHeight:45,flexDirection:'row',alignItems:'center',gap:11,paddingHorizontal:9,borderWidth:0,borderRadius:0,backgroundColor:'transparent'},
   liveCopy:{flex:1,minWidth:0,gap:3},
-  liveTitle:{color:c.ink,fontSize:12,fontWeight:'900'},
-  liveDescription:{color:c.muted,fontSize:10,fontWeight:'600'},
+  liveTitle:{display:'none',color:'white',fontSize:12,fontWeight:'900'},
+  liveDescription:{color:c.muted,fontSize:14,fontWeight:'600'},
   liveState:{color:c.muted,fontSize:8,fontWeight:'900',letterSpacing:.8},
   liveStateOn:{color:c.green},
   quickStats:{flexDirection:'row',gap:8},
