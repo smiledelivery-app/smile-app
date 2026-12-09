@@ -123,6 +123,7 @@ tbody tr:hover{background:#fafbf9}
 .order-filter-bar label input{min-width:125px}
 .order-filter-bar>input{width:112px}
 .order-filter-bar .button{min-height:29px}
+.order-rider-actions{display:flex;flex-wrap:wrap;gap:4px;margin-top:5px;max-width:245px}.order-rider-actions select{min-width:120px;max-width:170px;height:28px;border:1px solid var(--line);background:#fff;color:#56645a;font-size:9px}.order-rider-actions .button{min-height:27px;padding:4px 8px;font-size:9px}
 .search-field{height:33px;width:min(310px,100%);display:flex;align-items:center;gap:9px;border:1px solid var(--line);padding:0 10px;color:#8b968d}
 .search-field:focus-within{border-color:#93b5a0}
 .search-field input{width:100%;min-width:0;border:0;outline:0;background:transparent;font-size:10px;color:var(--ink)}

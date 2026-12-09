@@ -1982,27 +1982,27 @@ async function cancelOrderForRole(orderId:string,userId:string,role:Cancellation
   const order=await prisma.order.findFirst({where:{...(role==='RIDER'?{delivery:{is:{id:orderId,assignedRiderId:rider!.id}}}:{id:orderId}),...(role==='CUSTOMER'?{customerId:userId}:{}),...(owner?{vendorId:owner.id}:{})},include:{items:{select:{productId:true,quantity:true}},delivery:{select:{id:true,status:true,assignedRiderId:true,assignedRider:{select:{userId:true}}}}}});
   if(!order)throw Object.assign(new Error('This order was not found or is not assigned to you.'),{status:404,code:'ORDER_NOT_FOUND'});
   const cancellableStatuses:OrderStatus[]=[OrderStatus.PENDING_PAYMENT,OrderStatus.PAYMENT_FAILED,OrderStatus.CONFIRMED,OrderStatus.ACCEPTED_BY_VENDOR,OrderStatus.PREPARING,OrderStatus.READY_FOR_PICKUP,OrderStatus.RIDER_ASSIGNED,OrderStatus.PICKED_UP];
-  if(role==='CUSTOMER'?!canCustomerCancelOrder(order.status):!cancellableStatuses.includes(order.status))throw Object.assign(new Error('This order can no longer be cancelled.'),{status:409,code:'ORDER_NOT_CANCELLABLE'});
+  if(role==='CUSTOMER'&&reason!=='OUT_OF_STOCK'?!canCustomerCancelOrder(order.status):!cancellableStatuses.includes(order.status))throw Object.assign(new Error('This order can no longer be cancelled.'),{status:409,code:'ORDER_NOT_CANCELLABLE'});
   if(role!=='RIDER'&&order.status===OrderStatus.PICKED_UP)throw Object.assign(new Error('The order can no longer be cancelled after rider pickup.'),{status:409,code:'ORDER_NOT_CANCELLABLE'});
   if(role==='RIDER'&&(!order.delivery||!activeDeliveryStatuses.includes(order.delivery.status)))throw Object.assign(new Error('Only an active delivery assigned to you can be cancelled.'),{status:409,code:'DELIVERY_NOT_CANCELLABLE'});
   const range=nigeriaDayRange();
   const refundOutcome=await prisma.$transaction(async tx=>{
-    const count=await tx.orderStatusEvent.count({where:{actorId:userId,status:OrderStatus.CANCELLED,createdAt:range}});
-    if(count>=cancellationLimits[role])throw Object.assign(new Error(`You reached today’s ${cancellationLimits[role]} cancellation limit.`),{status:429,code:'DAILY_CANCELLATION_LIMIT'});
-    if(role==='RIDER'){
-      const lifetimeCount=await tx.orderStatusEvent.count({where:{actorId:userId,status:OrderStatus.CANCELLED}});
+    const count=await tx.orderStatusEvent.count({where:{actorId:userId,status:OrderStatus.CANCELLED,createdAt:range,note:{not:{startsWith:'Cancelled: Out of stock'}}}});
+    if(reason!=='OUT_OF_STOCK'&&count>=cancellationLimits[role])throw Object.assign(new Error(`You reached today’s ${cancellationLimits[role]} cancellation limit.`),{status:429,code:'DAILY_CANCELLATION_LIMIT'});
+    if(role==='RIDER'&&reason!=='OUT_OF_STOCK'){
+      const lifetimeCount=await tx.orderStatusEvent.count({where:{actorId:userId,status:OrderStatus.CANCELLED,note:{not:{startsWith:'Cancelled: Out of stock'}}}});
       if(lifetimeCount>=5)throw Object.assign(new Error('Your rider account is suspended after five cancelled deliveries. You can submit an appeal for admin review.'),{status:403,code:'RIDER_CANCELLATION_BAN'});
     }
     const changed=await tx.order.updateMany({where:{id:order.id,status:order.status},data:{status:OrderStatus.CANCELLED}});
     if(!changed.count)throw Object.assign(new Error('The order changed. Refresh and try again.'),{status:409,code:'ORDER_STATE_CONFLICT'});
-    if(order.status!==OrderStatus.PICKED_UP)for(const item of order.items)await tx.product.updateMany({where:{id:item.productId,stock:{not:null}},data:{stock:{increment:item.quantity}}});
+    if(reason!=='OUT_OF_STOCK'&&order.status!==OrderStatus.PICKED_UP)for(const item of order.items)await tx.product.updateMany({where:{id:item.productId,stock:{not:null}},data:{stock:{increment:item.quantity}}});
     if(order.delivery){
       await tx.delivery.updateMany({where:{id:order.delivery.id,status:{in:[DeliveryStatus.OFFERING,DeliveryStatus.UNASSIGNED,DeliveryStatus.ASSIGNED,DeliveryStatus.PICKED_UP]}},data:{status:DeliveryStatus.EXCEPTION,assignedRiderId:null}});
       await tx.riderOffer.updateMany({where:{deliveryId:order.delivery.id,status:RiderOfferStatus.PENDING},data:{status:RiderOfferStatus.EXPIRED}});
     }
     await tx.orderStatusEvent.create({data:{orderId:order.id,status:OrderStatus.CANCELLED,actorId:userId,note:cancellationNote(reason,details)}});
     if(role==='RIDER'){
-      const lifetimeCount=await tx.orderStatusEvent.count({where:{actorId:userId,status:OrderStatus.CANCELLED}});
+      const lifetimeCount=await tx.orderStatusEvent.count({where:{actorId:userId,status:OrderStatus.CANCELLED,note:{not:{startsWith:'Cancelled: Out of stock'}}}});
       if(lifetimeCount>=5)await tx.riderProfile.updateMany({where:{userId,status:VendorStatus.APPROVED},data:{status:VendorStatus.SUSPENDED,available:false}});
     }
     return refundPaidOrderInTx(tx,{orderId:order.id,customerId:order.customerId,actorId:userId,reason:cancellationNote(reason,details)});
@@ -2024,7 +2024,7 @@ async function cancelOrderForRole(orderId:string,userId:string,role:Cancellation
 }
 async function cancellationRoute(req:AuthRequest,res:import('express').Response,next:import('express').NextFunction,role:CancellationRole){
   const input=cancellationInput(req.body);if(!input.success)return res.status(400).json({error:{code:'INVALID_CANCELLATION_REASON',message:input.error.issues[0]?.message??'Choose a cancellation reason.'}});
-  const allowed:Record<CancellationRole,readonly string[]>={CUSTOMER:['NO_LONGER_INTERESTED','ORDERED_BY_MISTAKE','DELIVERY_TAKING_TOO_LONG','OTHER'],VENDOR:['OUT_OF_STOCK','NOT_AVAILABLE','PRICE_CHANGED','OTHER'],RIDER:['VEHICLE_BREAKDOWN','EMERGENCY','OTHER']};
+  const allowed:Record<CancellationRole,readonly string[]>={CUSTOMER:['OUT_OF_STOCK','NO_LONGER_INTERESTED','ORDERED_BY_MISTAKE','DELIVERY_TAKING_TOO_LONG','OTHER'],VENDOR:['OUT_OF_STOCK','NOT_AVAILABLE','PRICE_CHANGED','OTHER'],RIDER:['OUT_OF_STOCK','VEHICLE_BREAKDOWN','EMERGENCY','OTHER']};
   if(!allowed[role].includes(input.data.reason))return res.status(400).json({error:{code:'INVALID_CANCELLATION_REASON',message:'Choose a reason available for your account.'}});
   try{return res.json({data:await cancelOrderForRole(routeParam(req,'orderId')||routeParam(req,'deliveryId'),req.auth!.userId,role,input.data.reason,input.data.details)});}
   catch(error){const failure=error as Error&{status?:number;code?:string};if(failure.status)return res.status(failure.status).json({error:{code:failure.code??'CANCELLATION_FAILED',message:failure.message}});if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2034')return res.status(409).json({error:{code:'CANCELLATION_CONFLICT',message:'The order changed while cancelling. Refresh and try again.'}});return next(error);}
@@ -2121,10 +2121,18 @@ app.get('/api/v1/orders',requireUser,requireRole(Role.CUSTOMER),async (req:AuthR
   try {
     const rows=await prisma.order.findMany({where:{customerId:req.auth!.userId},orderBy:{createdAt:'desc'},take:50,include:{items:{include:{addons:true,product:{select:{imageUrl:true}}}},vendor:{select:{id:true,name:true}},events:{select:{id:true,status:true,note:true,createdAt:true},orderBy:{createdAt:'asc'}},delivery:{include:{assignedRider:{include:{user:{select:{name:true,phone:true}}}}}}}});
     const hasProofSecret=Boolean(deliveryProofSecret());
-    const data=rows.map(({delivery,...order})=>{const riderVisible=Boolean(delivery?.assignedRiderId&&activeDeliveryStatuses.includes(delivery.status));return{...order,delivery:delivery?{status:delivery.status,assignedAt:delivery.assignedAt,riderId:riderVisible?delivery.assignedRiderId:null,riderName:riderVisible?delivery.assignedRider?.user.name??null:null,riderPhone:riderVisible?delivery.assignedRider?.user.phone??null:null,riderVehicleType:riderVisible?delivery.assignedRider?.vehicleType??null:null}:null,deliveryCode:hasProofSecret&&delivery?.assignedRiderId&&activeDeliveryStatuses.includes(delivery.status)?deliveryOtp(delivery.id,delivery.assignedRiderId):null};});
+    const data=rows.map(({delivery,...order})=>{const riderVisible=Boolean(delivery?.assignedRiderId&&activeDeliveryStatuses.includes(delivery.status));return{...order,delivery:delivery?{status:delivery.status,assignedAt:delivery.assignedAt,riderId:delivery.assignedRiderId,riderName:riderVisible?delivery.assignedRider?.user.name??null:null,riderPhone:riderVisible?delivery.assignedRider?.user.phone??null:null,riderVehicleType:riderVisible?delivery.assignedRider?.vehicleType??null:null}:null,deliveryCode:hasProofSecret&&delivery?.assignedRiderId&&activeDeliveryStatuses.includes(delivery.status)?deliveryOtp(delivery.id,delivery.assignedRiderId):null};});
     return res.json({data});
   }
   catch(error) { return next(error); }
+});
+app.get('/api/v1/orders/:orderId/review',requireUser,requireRole(Role.CUSTOMER),async(req:AuthRequest,res,next)=>{
+  try{const order=await prisma.order.findFirst({where:{id:routeParam(req,'orderId'),customerId:req.auth!.userId},select:{id:true}});if(!order)return res.status(404).json({error:{code:'ORDER_NOT_FOUND',message:'This order was not found.'}});const data=await prisma.orderReview.findUnique({where:{orderId:order.id}});return res.json({data});}catch(error){return next(error);}
+});
+app.post('/api/v1/orders/:orderId/review',requireUser,requireRole(Role.CUSTOMER),async(req:AuthRequest,res,next)=>{
+  const input=z.object({vendorRating:z.number().int().min(1).max(5),vendorComment:z.string().trim().max(1000).optional(),riderRating:z.number().int().min(1).max(5).nullable().optional(),riderComment:z.string().trim().max(1000).optional()}).safeParse(req.body);
+  if(!input.success)return res.status(400).json({error:{code:'INVALID_REVIEW',message:'Choose a 1 to 5 star vendor rating and keep comments under 1000 characters.'}});
+  try{const order=await prisma.order.findFirst({where:{id:routeParam(req,'orderId'),customerId:req.auth!.userId,status:OrderStatus.DELIVERED},select:{id:true,vendorId:true,delivery:{select:{status:true,assignedRiderId:true}}}});if(!order||order.delivery?.status!==DeliveryStatus.DELIVERED)return res.status(409).json({error:{code:'REVIEW_UNAVAILABLE',message:'Reviews are available after the order has been delivered.'}});if(Boolean(order.delivery.assignedRiderId)!==Boolean(input.data.riderRating))return res.status(400).json({error:{code:'INVALID_RIDER_REVIEW',message:order.delivery.assignedRiderId?'Please rate both the vendor and rider.':'This order has no rider to rate.'}});const data=await prisma.orderReview.create({data:{orderId:order.id,customerId:req.auth!.userId,vendorId:order.vendorId,riderId:order.delivery.assignedRiderId,vendorRating:input.data.vendorRating,vendorComment:input.data.vendorComment||null,riderRating:input.data.riderRating??null,riderComment:input.data.riderComment||null}});return res.status(201).json({data});}catch(error){if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2002')return res.status(409).json({error:{code:'REVIEW_EXISTS',message:'This order has already been reviewed.'}});return next(error);}
 });
 app.get('/api/v1/orders/:orderId/tracking',requireUser,requireRole(Role.CUSTOMER),async(req:AuthRequest,res,next)=>{
   try{
@@ -2302,11 +2310,41 @@ app.get('/api/v1/admin/orders',requireUser,requireAdminPermission('orders.read')
   const where:Prisma.OrderWhereInput={isDemo:false,...(input.data.status?{status:input.data.status}:{}),...(input.data.from||input.data.to?{createdAt:{...(input.data.from?{gte:input.data.from}:{}),...(input.data.to?{lt:input.data.to}:{})}}:{}),...(input.data.vendorId?{vendorId:input.data.vendorId}:{}),...(input.data.customerId?{customerId:input.data.customerId}:{}),...(input.data.riderId?{delivery:{is:{assignedRiderId:input.data.riderId}}}:{}),...(input.data.paymentStatus?{payments:{some:{status:input.data.paymentStatus}}}:{}),...(input.data.q?{OR:[{id:{contains:input.data.q,mode:'insensitive'}},{customer:{name:{contains:input.data.q,mode:'insensitive'}}},{vendor:{name:{contains:input.data.q,mode:'insensitive'}}}]}:{})};
   try{
     const [data,total]=await Promise.all([
-      prisma.order.findMany({where,orderBy:{createdAt:'desc'},skip:(input.data.page-1)*input.data.limit,take:input.data.limit,include:{customer:{select:{id:true,name:true,email:true,phone:true}},vendor:{select:{id:true,name:true,address:true}},delivery:{include:{assignedRider:{include:{user:{select:{id:true,name:true,phone:true}}}}}},items:{include:{addons:true}},payments:{orderBy:{createdAt:'desc'}},events:{orderBy:{createdAt:'asc'}}}}),
+      prisma.order.findMany({where,orderBy:{createdAt:'desc'},skip:(input.data.page-1)*input.data.limit,take:input.data.limit,include:{customer:{select:{id:true,name:true,email:true,phone:true}},vendor:{select:{id:true,name:true,address:true}},delivery:{include:{assignedRider:{select:{id:true,user:{select:{id:true,name:true,phone:true}}}}}},items:{include:{addons:true}},payments:{orderBy:{createdAt:'desc'}},events:{orderBy:{createdAt:'asc'}}}}),
       prisma.order.count({where})
     ]);
     return res.json({data,total,page:input.data.page,pageSize:input.data.limit});
   }catch(error){return next(error);}
+});
+app.patch('/api/v1/admin/orders/:orderId/rider',requireUser,requireAdminPermission('orders.manage'),async(req:AuthRequest,res,next)=>{
+  const input=z.object({riderId:z.string().trim().min(1).max(100).nullable(),reason:z.string().trim().min(5).max(500)}).safeParse(req.body);
+  if(!input.success)return res.status(400).json({error:{code:'INVALID_RIDER_ASSIGNMENT',message:'Choose a rider or unassign, and include a reason of at least five characters.'}});
+  const orderId=routeParam(req,'orderId');
+  try{
+    const result=await prisma.$transaction(async tx=>{
+      const order=await tx.order.findFirst({where:{id:orderId,isDemo:false},include:{delivery:true}});
+      if(!order)throw Object.assign(new Error('Order not found.'),{status:404});
+      if(![OrderStatus.READY_FOR_PICKUP,OrderStatus.RIDER_ASSIGNED].includes(order.status))throw Object.assign(new Error('Rider assignment is only available before pickup.'),{status:409});
+      if(input.data.riderId){const rider=await tx.riderProfile.findFirst({where:{id:input.data.riderId,status:VendorStatus.APPROVED,user:{isDemo:false,suspendedAt:null}},select:{id:true,available:true}});if(!rider)throw Object.assign(new Error('Choose an approved active rider.'),{status:404});
+        const delivery=order.delivery?await tx.delivery.update({where:{id:order.delivery.id},data:{assignedRiderId:rider.id,status:DeliveryStatus.ASSIGNED,assignedAt:new Date()}}):await tx.delivery.create({data:{orderId:order.id,assignedRiderId:rider.id,status:DeliveryStatus.ASSIGNED,assignedAt:new Date()}});
+        await tx.riderOffer.updateMany({where:{deliveryId:delivery.id,status:RiderOfferStatus.PENDING},data:{status:RiderOfferStatus.EXPIRED}});
+        await tx.order.update({where:{id:order.id},data:{status:OrderStatus.RIDER_ASSIGNED}});
+        await tx.orderStatusEvent.create({data:{orderId:order.id,status:OrderStatus.RIDER_ASSIGNED,actorId:req.auth!.userId,note:`Admin assigned rider: ${input.data.reason}`}});
+        await tx.auditLog.create({data:{actorId:req.auth!.userId,action:'ADMIN_ORDER_RIDER_ASSIGNED',targetType:'Order',targetId:order.id,metadata:{riderId:rider.id,reason:input.data.reason},isDemo:false}});
+        return {status:OrderStatus.RIDER_ASSIGNED,riderId:rider.id};
+      }
+      if(!order.delivery?.assignedRiderId)throw Object.assign(new Error('This order has no assigned rider.'),{status:409});
+      await tx.delivery.update({where:{id:order.delivery.id},data:{assignedRiderId:null,status:DeliveryStatus.UNASSIGNED,assignedAt:null}});
+      await tx.riderOffer.updateMany({where:{deliveryId:order.delivery.id,status:RiderOfferStatus.PENDING},data:{status:RiderOfferStatus.EXPIRED}});
+      await tx.order.update({where:{id:order.id},data:{status:OrderStatus.READY_FOR_PICKUP}});
+      await tx.orderStatusEvent.create({data:{orderId:order.id,status:OrderStatus.READY_FOR_PICKUP,actorId:req.auth!.userId,note:`Admin unassigned rider: ${input.data.reason}`}});
+      await tx.auditLog.create({data:{actorId:req.auth!.userId,action:'ADMIN_ORDER_RIDER_UNASSIGNED',targetType:'Order',targetId:order.id,metadata:{reason:input.data.reason},isDemo:false}});
+      return {status:OrderStatus.READY_FOR_PICKUP,riderId:null};
+    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+    if(!result.riderId)await dispatchWaitingDeliveries();
+    emitOrderStatusNotification(orderId,result.status,result.riderId??undefined);
+    return res.json({data:result});
+  }catch(error){const failure=error as Error&{status?:number};if(failure.status)return res.status(failure.status).json({error:{code:'RIDER_ASSIGNMENT_FAILED',message:failure.message}});if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2034')return res.status(409).json({error:{code:'RIDER_ASSIGNMENT_CONFLICT',message:'The order changed. Refresh and try again.'}});return next(error);}
 });
 app.get('/api/v1/admin/customers',requireUser,requireAdminPermission('customers.read'),async(req,res,next)=>{
   const input=z.object({q:z.string().trim().max(120).optional(),page:z.coerce.number().int().min(1).default(1),limit:z.coerce.number().int().min(1).max(100).default(25)}).safeParse(req.query);

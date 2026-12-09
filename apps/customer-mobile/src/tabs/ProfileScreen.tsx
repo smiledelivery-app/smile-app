@@ -44,6 +44,7 @@ export default function ProfileScreen({session,colors:c,guest,onSignOut,onSignIn
             <Text style={s.orderButtonText}>View in Orders</Text>
           </Pressable>
         </View>
+        {!guest&&<View style={s.accountIdRow}><Text style={s.accountIdLabel}>CUSTOMER ID</Text><Text selectable style={s.accountIdValue}>{session.user.id}</Text></View>}
         <View style={s.menuList}>
           <Action icon="person-outline" title="Account" onPress={onAccount} p={p}/>
           <Action icon="wallet-outline" title="Payments" onPress={onWallet} p={p}/>
@@ -97,6 +98,9 @@ const styles=(p:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   orderTitle:{flex:1,fontSize:15,color:p.ink},
   orderButton:{minHeight:40,justifyContent:'center',paddingHorizontal:16,borderRadius:customerRadius.pill,backgroundColor:p.surfaceAlt},
   orderButtonText:{fontSize:12,fontWeight:'800',color:p.ink},
+  accountIdRow:{paddingVertical:13,borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:p.border},
+  accountIdLabel:{fontSize:9,fontWeight:'900',letterSpacing:.8,color:p.muted},
+  accountIdValue:{fontSize:11,fontWeight:'700',color:p.ink,marginTop:5},
   menuList:{marginTop:4},
   action:{minHeight:59,flexDirection:'row',alignItems:'center',gap:15},
   actionIcon:{width:30,alignItems:'center',justifyContent:'center'},

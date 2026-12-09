@@ -109,6 +109,7 @@ model User {
   paymentSettingsUpdates PaymentSettings[]
   pendingPhoneLogin PendingPhoneLogin?
   chatMessages DeliveryChatMessage[]
+  orderReviews OrderReview[]
 }
 
 model PendingPhoneSignup {
@@ -220,6 +221,7 @@ model Vendor {
   owner User @relation(fields:[ownerId], references:[id])
   products Product[]
   orders Order[]
+  reviews OrderReview[]
   operatingHours VendorOperatingHour[]
   @@index([status,isOpen])
   @@index([geocodedAt])
@@ -291,6 +293,7 @@ model Order {
   delivery Delivery?
   walletTransactions WalletTransaction[]
   supportTickets SupportTicket[]
+  review OrderReview?
   @@index([customerId,createdAt])
   @@index([vendorId,status])
 }
@@ -327,6 +330,26 @@ model OrderStatusEvent {
   createdAt DateTime @default(now())
   order Order @relation(fields:[orderId], references:[id], onDelete:Cascade)
   @@index([orderId,createdAt])
+}
+
+model OrderReview {
+  id String @id @default(cuid())
+  orderId String @unique
+  customerId String
+  vendorId String
+  riderId String?
+  vendorRating Int
+  vendorComment String? @db.VarChar(1000)
+  riderRating Int?
+  riderComment String? @db.VarChar(1000)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  order Order @relation(fields:[orderId], references:[id], onDelete:Cascade)
+  customer User @relation(fields:[customerId], references:[id], onDelete:Cascade)
+  vendor Vendor @relation(fields:[vendorId], references:[id], onDelete:Cascade)
+  rider RiderProfile? @relation(fields:[riderId], references:[id], onDelete:SetNull)
+  @@index([vendorId,createdAt])
+  @@index([riderId,createdAt])
 }
 
 model Payment {
@@ -425,6 +448,7 @@ model RiderProfile {
   location RiderLocation?
   offers RiderOffer[]
   deliveries Delivery[]
+  reviews OrderReview[]
   appeals RiderAppeal[]
   user User @relation(fields:[userId], references:[id], onDelete:Cascade)
 }

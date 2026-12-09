@@ -399,7 +399,7 @@ export default function App(){
   if(session&&role===null)return <RoleChoiceScreen dark={isDark} signedIn onTheme={toggleTheme} onSelectRole={selectSessionWorkspace}/>;
   if(!session&&selectedRole)return <SignInScreen role={selectedRole} dark={isDark} email={email} password={password} busy={busy} error={error} onEmail={setEmail} onPassword={setPassword} onLogin={()=>void signIn()} onRequestLoginOtp={requestLoginOtp} onVerifyLoginOtp={verifyLoginOtp} onSignup={beginSignup} onVerify={(phone,code)=>void verifySignup(phone,code)} onResend={resendSignup} onChangeRole={changeRole} onTheme={toggleTheme}/>;
   return <SafeAreaView style={s.safe}>
-    <StatusBar barStyle={isDark?'light-content':'dark-content'} backgroundColor={c.paper} translucent={false}/>
+    <StatusBar barStyle={isDark?'light-content':'dark-content'}/>
     {role==='VENDOR'&&vendorOnIndex?<VendorStickyHeader storeName={vendorStoreName} unreadCount={notificationInbox.unreadCount} isDark={isDark} colors={c} onNotifications={()=>{setVendorNotificationsOpen(true);if(token)void loadNotifications(token);}} onToggleTheme={toggleTheme}/>:role!=='RIDER'&&role!=='VENDOR'&&<View style={s.header}>
       <View style={{flexDirection:'row',alignItems:'center',gap:7}}><Image accessibilityLabel="Smile logo" source={require('../../assets/logo-transparent.png')} resizeMode="contain" style={{width:38,height:38}}/><Text style={s.ops}>OPS</Text></View>
       <View style={s.headerActions}>

@@ -6,6 +6,7 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
+  TextInput,
   View,
   type ImageStyle,
   type StyleProp,
@@ -98,6 +99,7 @@ export default function OrderDetailScreen({ order, colors, token, demoMode, onBa
   const [route, setRoute] = useState<DeliveryRoute | null>(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [routeError, setRouteError] = useState('');
+  const [reviewRating,setReviewRating]=useState(0);const [riderRating,setRiderRating]=useState(0);const [reviewComment,setReviewComment]=useState('');const [riderComment,setRiderComment]=useState('');const [reviewSaved,setReviewSaved]=useState(false);const [reviewBusy,setReviewBusy]=useState(false);const [reviewError,setReviewError]=useState('');
   const rider =
     tracking?.riderContact ??
     (order.delivery?.riderName
@@ -117,6 +119,9 @@ export default function OrderDetailScreen({ order, colors, token, demoMode, onBa
     const phone = whatsAppNumber(rider.phone);
     if (phone) void Linking.openURL(`https://wa.me/${phone}`).catch(() => undefined);
   };
+
+  useEffect(()=>{if(order.status!=='DELIVERED'||demoMode||!token)return;let active=true;void api.get<{id:string;vendorRating:number;riderRating:number|null;vendorComment:string|null;riderComment:string|null}|null>(`/orders/${encodeURIComponent(order.id)}/review`,token).then(review=>{if(active&&review){setReviewRating(review.vendorRating);setRiderRating(review.riderRating??0);setReviewComment(review.vendorComment??'');setRiderComment(review.riderComment??'');setReviewSaved(true);}}).catch(()=>{});return()=>{active=false;};},[order.id,order.status,demoMode,token]);
+  const submitReview=async()=>{if(!token||reviewRating<1||(order.delivery?.riderId&&riderRating<1))return;setReviewBusy(true);setReviewError('');try{await api.post(`/orders/${encodeURIComponent(order.id)}/review`,{vendorRating:reviewRating,vendorComment:reviewComment,riderRating:order.delivery?.riderId?riderRating:null,riderComment:riderComment||undefined},token);setReviewSaved(true);}catch(error){setReviewError(error instanceof Error?error.message:'Could not save your review.');}finally{setReviewBusy(false);}};
 
   useEffect(() => {
     if (!showTracking) return;
@@ -258,6 +263,7 @@ export default function OrderDetailScreen({ order, colors, token, demoMode, onBa
               <View style={s.riderCopy}>
                 <Text style={s.cardEyebrow}>YOUR RIDER</Text>
                 <Text style={s.riderName}>{rider.name}</Text>
+                {chatRiderId&&<Text selectable style={s.riderMeta}>Rider ID · {chatRiderId}</Text>}
                 <Text style={s.riderMeta}>
                   {rider.vehicleType ? `${rider.vehicleType.replace(/_/g, ' ').toLowerCase()} · ` : ''}
                   On the way with your order
@@ -282,6 +288,15 @@ export default function OrderDetailScreen({ order, colors, token, demoMode, onBa
             </Pressable>}
           </View>
         )}
+
+        {order.status==='DELIVERED'&&!demoMode&&token&&<View style={s.riderCard}>
+          <Text style={s.cardEyebrow}>YOUR FEEDBACK</Text><Text style={s.riderName}>Rate the vendor</Text>
+          <View style={{flexDirection:'row',gap:8,marginTop:7}}>{[1,2,3,4,5].map(value=><Pressable key={`vendor-${value}`} accessibilityRole="button" accessibilityLabel={`Rate vendor ${value} stars`} onPress={()=>!reviewSaved&&setReviewRating(value)}><Ionicons name={value<=reviewRating?'star':'star-outline'} size={27} color={c.accent}/></Pressable>)}</View>
+          <TextInput editable={!reviewSaved} value={reviewComment} onChangeText={setReviewComment} placeholder="Comment about the vendor (optional)" multiline maxLength={1000} style={{minHeight:42,marginTop:8,padding:9,borderWidth:1,borderColor:c.border,borderRadius:9,color:c.ink}}/>
+          {order.delivery?.riderId&&<><Text style={[s.riderMeta,{marginTop:12}]}>Rate your rider</Text><View style={{flexDirection:'row',gap:8,marginTop:7}}>{[1,2,3,4,5].map(value=><Pressable key={`rider-${value}`} accessibilityRole="button" accessibilityLabel={`Rate rider ${value} stars`} onPress={()=>!reviewSaved&&setRiderRating(value)}><Ionicons name={value<=riderRating?'star':'star-outline'} size={27} color={c.accent}/></Pressable>)}</View><TextInput editable={!reviewSaved} value={riderComment} onChangeText={setRiderComment} placeholder="Comment about the rider (optional)" multiline maxLength={1000} style={{minHeight:42,marginTop:8,padding:9,borderWidth:1,borderColor:c.border,borderRadius:9,color:c.ink}}/></>}
+          {reviewError?<Text style={{color:'#a44232',marginTop:8}}>{reviewError}</Text>:null}
+          {reviewSaved?<Text style={[s.riderMeta,{marginTop:10}]}>Thanks, your review has been saved.</Text>:<Pressable accessibilityRole="button" disabled={reviewBusy||reviewRating<1||Boolean(order.delivery?.riderId&&riderRating<1)} onPress={()=>void submitReview()} style={{minHeight:43,alignItems:'center',justifyContent:'center',marginTop:12,borderRadius:10,backgroundColor:c.primary,opacity:reviewBusy||reviewRating<1||Boolean(order.delivery?.riderId&&riderRating<1)?0.55:1}}><Text style={{color:'white',fontWeight:'800'}}>{reviewBusy?'Saving review…':'Submit review'}</Text></Pressable>}
+        </View>}
 
         {showProgress && (
           <View style={s.card}>

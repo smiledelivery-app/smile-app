@@ -48,6 +48,7 @@ module.exports = {
     },
     plugins: [
       ...(base.plugins ?? []),
+      './plugins/with-android-r8-optimization',
       ['react-native-maps', maps],
     ],
   },

@@ -7,7 +7,6 @@
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "automatic",
-    "androidStatusBar": { "barStyle": "dark-content", "backgroundColor": "#FFFFFF", "translucent": false },
     "newArchEnabled": true,
     "plugins": [
       ["expo-splash-screen", {

@@ -1,9 +1,17 @@
 node_modules
 .expo
+.expo-export-check-verify
+dist
+test
 .env
 .env.*
 !.env.example
 npm-debug.log*
 *.tsbuildinfo
+*.jpg
+smile-home-redesign.png
+README.md
+vercel.json
+assets/illustrations/README.md
 *-firebase-adminsdk-*.json
 project-ac9c5560-8e13-45ee-b34-98c321a37944.json

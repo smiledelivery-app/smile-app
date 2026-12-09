@@ -1,8 +1,14 @@
 node_modules
 .expo
+.expo-export-check-verify
+dist
+test
 .env
 .env.*
 !.env.example
 npm-debug.log*
 *.tsbuildinfo
+*.jpeg
+README.md
+vercel.json
 *-firebase-adminsdk-*.json

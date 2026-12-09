@@ -145,6 +145,7 @@ export default function VendorWorkspace(p:Props){
             <View style={s.accountOwnerRow}><View style={s.storeStatusDot}/><Text style={s.accountOwnerEyebrow}>VENDOR ACCOUNT</Text></View>
             <Text numberOfLines={1} style={s.accountStoreName}>{profile?.name??'Your store'}</Text>
             <Text numberOfLines={1} style={s.accountOwner}>{account?.name??profile?.ownerName??'Vendor account'}</Text>
+            {profile?.id&&<Text selectable style={s.accountOwner}>VENDOR ID · {profile.id}</Text>}
           </View>
           <Pressable accessibilityRole="button" accessibilityLabel="Edit vendor profile" onPress={()=>setEditingProfile(true)} style={s.accountEditButton}><Ionicons name="create-outline" size={18} color="white"/></Pressable>
         </View>

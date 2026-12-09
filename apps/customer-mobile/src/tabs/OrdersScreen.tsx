@@ -367,9 +367,9 @@ export default function OrdersScreen({
             )}
           </Pressable>
 
-          {canCancel && (ongoing || fromHistory) && (
+          {(canCancel || ongoing) && (ongoing || fromHistory) && (
             <View style={s.cardFooter}>
-              <Text style={s.footerLabel}>{paymentDue ? 'No longer want this order?' : 'Need to change your plans?'}</Text>
+              <Text style={s.footerLabel}>{ongoing&&!canCancel?'Need to report an issue?':paymentDue ? 'No longer want this order?' : 'Need to change your plans?'}</Text>
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={`Cancel order from ${order.vendor?.name ?? 'kitchen'}`}
@@ -638,6 +638,7 @@ export default function OrdersScreen({
           <CancellationReasonModal
             visible={Boolean(cancelTarget && historyOpen)}
             role="CUSTOMER"
+            reportOnly={Boolean(cancelTarget&&!canCancelCustomerOrder(cancelTarget))}
             dark={dark}
             bottomInset={insets.bottom}
             onClose={() => setCancelOrderId(null)}
@@ -653,6 +654,7 @@ export default function OrdersScreen({
       <CancellationReasonModal
         visible={Boolean(cancelTarget && !historyOpen)}
         role="CUSTOMER"
+        reportOnly={Boolean(cancelTarget&&!canCancelCustomerOrder(cancelTarget))}
         dark={dark}
         bottomInset={insets.bottom}
         onClose={() => setCancelOrderId(null)}

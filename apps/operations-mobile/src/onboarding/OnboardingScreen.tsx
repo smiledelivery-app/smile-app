@@ -15,7 +15,7 @@ const slides=[
 export default function OnboardingScreen({onSelectRole,onComplete,dark,onTheme}:{onSelectRole:(role:WorkRole)=>void;onComplete:()=>void;dark:boolean;onTheme:()=>void}){
   const [step,setStep]=useState(0);const slide=slides[step];
   return <SafeAreaView style={[s.safe,dark&&s.safeDark]}>
-    <StatusBar barStyle="light-content" backgroundColor="#1E5B3A"/>
+    <StatusBar barStyle="light-content"/>
     <ImageBackground source={{uri:slide.image}} style={styles.image} imageStyle={styles.imageRadius}>
       <View style={styles.shade}/>
       <View style={styles.top}>

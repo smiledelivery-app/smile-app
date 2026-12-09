@@ -497,8 +497,7 @@ export default function App(){
   const activeTab:CustomerTab=screen==='account'||screen==='app-settings'?'profile':screen as CustomerTab;
   const brandStatusBar=screen==='profile'||screen==='account';
   const menuStatusBar=screen==='menu';
-  const statusBarBackground=brandStatusBar?palette.primary:palette.canvas;
-  return <SafeAreaView edges={screen==='account'?['right','bottom','left']:menuStatusBar?['right','bottom','left']:['top','right','bottom','left']} style={[styles.safe,menuStatusBar&&{backgroundColor:'transparent'},brandStatusBar&&{backgroundColor:statusBarBackground}]}><StatusBar barStyle={brandStatusBar||isDark||menuStatusBar?'light-content':'dark-content'} backgroundColor={menuStatusBar?'transparent':statusBarBackground} translucent={menuStatusBar}/>{screen==='home'&&<View style={styles.header}>
+  return <SafeAreaView edges={screen==='account'?['right','bottom','left']:menuStatusBar?['right','bottom','left']:['top','right','bottom','left']} style={[styles.safe,menuStatusBar&&{backgroundColor:'transparent'},brandStatusBar&&{backgroundColor:palette.primary}]}><StatusBar barStyle={brandStatusBar||isDark||menuStatusBar?'light-content':'dark-content'}/>{screen==='home'&&<View style={styles.header}>
     <View style={{flex:1,minWidth:0}}>
       <Pressable accessibilityRole="button" accessibilityLabel="Choose delivery location" style={styles.locationBlock} onPress={()=>setAddressPicker(true)}>
         <Text style={styles.deliverTo}>Deliver to</Text>
