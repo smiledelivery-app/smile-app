@@ -769,7 +769,7 @@ app.post('/api/v1/auth/register', async (req,res,next) => {
         const token=randomBytes(32).toString('base64url');const expiresAt=new Date(Date.now()+30*24*60*60_000);
         await tx.session.create({data:{userId:user.id,tokenHash:tokenHash(token),expiresAt}});
         await tx.pendingPhoneSignup.deleteMany({where:{OR:[{email:input.data.email},{phone}]}});
-        return{token,expiresAt,user:{id:user.id,name:user.name,email:user.email,phone:user.phone,roles:user.roles}};
+        return{token,expiresAt,user:{id:user.id,publicId:user.publicId,name:user.name,email:user.email,phone:user.phone,roles:user.roles}};
       });
       return res.status(201).json({data:result});
     }
@@ -844,7 +844,7 @@ app.post('/api/v1/auth/register/verify',async(req,res,next)=>{
       const token=randomBytes(32).toString('base64url');const expiresAt=new Date(Date.now()+30*24*60*60_000);
       await tx.session.create({data:{userId:user.id,tokenHash:tokenHash(token),expiresAt}});
       await tx.pendingPhoneSignup.delete({where:{id:pending.id}});
-      return{token,expiresAt,user:{id:user.id,name:user.name,email:user.email,phone:user.phone,roles:user.roles}};
+      return{token,expiresAt,user:{id:user.id,publicId:user.publicId,name:user.name,email:user.email,phone:user.phone,roles:user.roles}};
     });
     return res.status(201).json({data:result});
   }catch(error){
@@ -873,7 +873,7 @@ app.post('/api/v1/auth/login', async (req,res,next) => {
     if(user.isDemo&&seededDemoAccount&&!demoAccess)return res.status(401).json({error:{code:'INVALID_CREDENTIALS',message:'Email or phone number and password are incorrect.'}});
     const token = randomBytes(32).toString('base64url'); const expiresAt = new Date(Date.now()+30*24*60*60_000);
     await prisma.session.create({data:{userId:user.id,tokenHash:tokenHash(token),expiresAt}});
-    return res.json({data:{token,expiresAt,user:{id:user.id,name:user.name,email:user.email,phone:user.phone,roles:user.roles,isDemo:demoAccess}}});
+    return res.json({data:{token,expiresAt,user:{id:user.id,publicId:user.publicId,name:user.name,email:user.email,phone:user.phone,roles:user.roles,isDemo:demoAccess}}});
   } catch(error) { return next(error); }
 });
 
@@ -1266,7 +1266,7 @@ app.post('/api/v1/rider/offers/:offerId/reject',requireUser,requireRole(Role.RID
   }catch(error){return next(error);}
 });
 app.get('/api/v1/rider/deliveries',requireUser,requireRole(Role.RIDER),async(req:AuthRequest,res,next)=>{
-  try{const rider=await prisma.riderProfile.findUnique({where:{userId:req.auth!.userId}});if(!rider||rider.status!==VendorStatus.APPROVED)return res.status(403).json({error:{code:'RIDER_NOT_APPROVED',message:'An approved rider profile is required.'}});const rows=await prisma.delivery.findMany({where:{assignedRiderId:rider.id},orderBy:{createdAt:'desc'},take:50,include:{order:{select:{id:true,displayNumber:true,status:true,subtotalMinor:true,deliveryFeeMinor:true,serviceFeeMinor:true,deliveryDistanceMeters:true,totalMinor:true,deliveryNotes:true,vendor:{select:{id:true,name:true,address:true,latitude:true,longitude:true}},customer:{select:{name:true,phone:true}},address:{select:{label:true,line1:true,city:true,latitude:true,longitude:true}},items:{select:{id:true,nameSnapshot:true,quantity:true,unitPriceMinor:true,addons:true}}}}}});const hasProofSecret=Boolean(deliveryProofSecret());const data=rows.map(({order,...delivery})=>({...delivery,pickupCode:hasProofSecret&&delivery.status===DeliveryStatus.ASSIGNED&&delivery.assignedRiderId?vendorPickupOtp(delivery.id,delivery.assignedRiderId):null,order:{...order,customer:riderChatCustomer(delivery.status,order.customer)}}));return res.json({data});}catch(error){return next(error);}
+  try{const rider=await prisma.riderProfile.findUnique({where:{userId:req.auth!.userId}});if(!rider||rider.status!==VendorStatus.APPROVED)return res.status(403).json({error:{code:'RIDER_NOT_APPROVED',message:'An approved rider profile is required.'}});const rows=await prisma.delivery.findMany({where:{assignedRiderId:rider.id},orderBy:{createdAt:'desc'},take:50,include:{order:{select:{id:true,displayNumber:true,status:true,subtotalMinor:true,deliveryFeeMinor:true,serviceFeeMinor:true,deliveryDistanceMeters:true,totalMinor:true,deliveryNotes:true,vendor:{select:{id:true,publicId:true,name:true,address:true,latitude:true,longitude:true}},customer:{select:{publicId:true,name:true,phone:true}},address:{select:{label:true,line1:true,city:true,latitude:true,longitude:true}},items:{select:{id:true,nameSnapshot:true,quantity:true,unitPriceMinor:true,addons:true}}}}}});const hasProofSecret=Boolean(deliveryProofSecret());const data=rows.map(({order,...delivery})=>({...delivery,pickupCode:hasProofSecret&&delivery.status===DeliveryStatus.ASSIGNED&&delivery.assignedRiderId?vendorPickupOtp(delivery.id,delivery.assignedRiderId):null,order:{...order,customer:riderChatCustomer(delivery.status,order.customer)}}));return res.json({data});}catch(error){return next(error);}
 });
 app.get('/api/v1/rider/cancelled-orders',requireUser,requireRole(Role.RIDER),async(req:AuthRequest,res,next)=>{
   try{const events=await prisma.orderStatusEvent.findMany({where:{actorId:req.auth!.userId,status:OrderStatus.CANCELLED,order:{is:{delivery:{isNot:null}}}},orderBy:{createdAt:'desc'},take:100,distinct:['orderId'],include:{order:{select:{id:true,displayNumber:true,createdAt:true,vendor:{select:{name:true}}}}}});return res.json({data:events.map(event=>({id:event.orderId,displayNumber:event.order.displayNumber,createdAt:event.createdAt,vendorName:event.order.vendor.name,note:event.note}))});}catch(error){return next(error);}
@@ -2119,7 +2119,7 @@ app.post('/api/v1/chat/orders/:orderId/messages',requireUser,requireActiveAppRol
 
 app.get('/api/v1/orders',requireUser,requireRole(Role.CUSTOMER),async (req:AuthRequest,res,next) => {
   try {
-    const rows=await prisma.order.findMany({where:{customerId:req.auth!.userId},orderBy:{createdAt:'desc'},take:50,include:{items:{include:{addons:true,product:{select:{imageUrl:true}}}},vendor:{select:{id:true,name:true}},events:{select:{id:true,status:true,note:true,createdAt:true},orderBy:{createdAt:'asc'}},delivery:{include:{assignedRider:{include:{user:{select:{name:true,phone:true}}}}}}}});
+    const rows=await prisma.order.findMany({where:{customerId:req.auth!.userId},orderBy:{createdAt:'desc'},take:50,include:{items:{include:{addons:true,product:{select:{imageUrl:true}}}},vendor:{select:{id:true,publicId:true,name:true}},events:{select:{id:true,status:true,note:true,createdAt:true},orderBy:{createdAt:'asc'}},delivery:{include:{assignedRider:{include:{user:{select:{name:true,phone:true}}}}}}}});
     const hasProofSecret=Boolean(deliveryProofSecret());
     const data=rows.map(({delivery,...order})=>{const riderVisible=Boolean(delivery?.assignedRiderId&&activeDeliveryStatuses.includes(delivery.status));return{...order,delivery:delivery?{status:delivery.status,assignedAt:delivery.assignedAt,riderId:delivery.assignedRiderId,riderPublicId:delivery.assignedRider?.publicId??null,riderName:riderVisible?delivery.assignedRider?.user.name??null:null,riderPhone:riderVisible?delivery.assignedRider?.user.phone??null:null,riderVehicleType:riderVisible?delivery.assignedRider?.vehicleType??null:null}:null,deliveryCode:hasProofSecret&&delivery?.assignedRiderId&&activeDeliveryStatuses.includes(delivery.status)?deliveryOtp(delivery.id,delivery.assignedRiderId):null};});
     return res.json({data});
@@ -2165,8 +2165,8 @@ app.get('/api/v1/vendor/orders',requireUser,requireRole(Role.VENDOR),async (req:
   try {
     const vendor = await prisma.vendor.findFirst({where:{ownerId:req.auth!.userId},select:{id:true}});
     if(!vendor) return res.status(403).json({error:{code:'VENDOR_NOT_APPROVED',message:'An approved vendor account is required.'}});
-    const rows = await prisma.order.findMany({where:{vendorId:vendor.id,status:{not:OrderStatus.PENDING_PAYMENT},payments:{some:{status:'SUCCEEDED'}}},orderBy:{createdAt:'asc'},take:100,include:{items:{include:{addons:true}},events:{orderBy:{createdAt:'asc'}},delivery:{include:{assignedRider:{include:{user:{select:{name:true}}}}}}}});
-    const data=rows.map(({delivery,...order})=>({...order,delivery:delivery?{status:delivery.status,assignedAt:delivery.assignedAt,riderName:delivery.assignedRider?.user.name??null,pickupVerified:delivery.pickupVerifiedAt!==null}:null}));
+    const rows = await prisma.order.findMany({where:{vendorId:vendor.id,status:{not:OrderStatus.PENDING_PAYMENT},payments:{some:{status:'SUCCEEDED'}}},orderBy:{createdAt:'asc'},take:100,include:{customer:{select:{publicId:true}},items:{include:{addons:true}},events:{orderBy:{createdAt:'asc'}},delivery:{include:{assignedRider:{select:{publicId:true,user:{select:{name:true}}}}}}}});
+    const data=rows.map(({delivery,...order})=>({...order,delivery:delivery?{status:delivery.status,assignedAt:delivery.assignedAt,riderName:delivery.assignedRider?.user.name??null,riderPublicId:delivery.assignedRider?.publicId??null,pickupVerified:delivery.pickupVerifiedAt!==null}:null}));
     return res.json({data});
   } catch(error) { return next(error); }
 });
@@ -2307,11 +2307,33 @@ app.get('/api/v1/admin/orders',requireUser,requireAdminPermission('orders.read')
   const input=z.object({q:z.string().trim().max(120).optional(),status:z.nativeEnum(OrderStatus).optional(),from:z.coerce.date().optional(),to:z.coerce.date().optional(),vendorId:z.string().trim().min(1).max(100).optional(),customerId:z.string().trim().min(1).max(100).optional(),riderId:z.string().trim().min(1).max(100).optional(),paymentStatus:z.string().trim().min(1).max(40).optional(),page:z.coerce.number().int().min(1).default(1),limit:z.coerce.number().int().min(1).max(100).default(25)}).safeParse(req.query);
   if(!input.success)return res.status(400).json({error:{code:'INVALID_QUERY',message:'Order search or pagination is invalid.'}});
   if(input.data.from&&input.data.to&&input.data.from>=input.data.to)return res.status(400).json({error:{code:'INVALID_DATE_RANGE',message:'The order date range is invalid.'}});
-  const where:Prisma.OrderWhereInput={isDemo:false,...(input.data.status?{status:input.data.status}:{}),...(input.data.from||input.data.to?{createdAt:{...(input.data.from?{gte:input.data.from}:{}),...(input.data.to?{lt:input.data.to}:{})}}:{}),...(input.data.vendorId?{vendorId:input.data.vendorId}:{}),...(input.data.customerId?{customerId:input.data.customerId}:{}),...(input.data.riderId?{delivery:{is:{assignedRiderId:input.data.riderId}}}:{}),...(input.data.paymentStatus?{payments:{some:{status:input.data.paymentStatus}}}:{}),...(input.data.q?{OR:[{id:{contains:input.data.q,mode:'insensitive'}},{customer:{name:{contains:input.data.q,mode:'insensitive'}}},{vendor:{name:{contains:input.data.q,mode:'insensitive'}}}]}:{})};
+  const where:Prisma.OrderWhereInput={isDemo:false,...(input.data.status?{status:input.data.status}:{}),...(input.data.from||input.data.to?{createdAt:{...(input.data.from?{gte:input.data.from}:{}),...(input.data.to?{lt:input.data.to}:{})}}:{}),...(input.data.vendorId?{vendorId:input.data.vendorId}:{}),...(input.data.customerId?{customerId:input.data.customerId}:{}),...(input.data.riderId?{delivery:{is:{assignedRiderId:input.data.riderId}}}:{}),...(input.data.paymentStatus?{payments:{some:{status:input.data.paymentStatus}}}:{}),...(input.data.q?{OR:[{id:{contains:input.data.q,mode:'insensitive'}},{customer:{publicId:{contains:input.data.q,mode:'insensitive'}}},{customer:{name:{contains:input.data.q,mode:'insensitive'}}},{vendor:{publicId:{contains:input.data.q,mode:'insensitive'}}},{vendor:{name:{contains:input.data.q,mode:'insensitive'}}},{delivery:{is:{assignedRider:{is:{publicId:{contains:input.data.q,mode:'insensitive'}}}}}},...(/^[0-9]+$/.test(input.data.q)?[{displayNumber:Number(input.data.q)}]:[])]}:{})};
   try{
     const [data,total]=await Promise.all([
-      prisma.order.findMany({where,orderBy:{createdAt:'desc'},skip:(input.data.page-1)*input.data.limit,take:input.data.limit,include:{customer:{select:{id:true,name:true,email:true,phone:true}},vendor:{select:{id:true,name:true,address:true}},delivery:{include:{assignedRider:{select:{id:true,user:{select:{id:true,name:true,phone:true}}}}}},items:{include:{addons:true}},payments:{orderBy:{createdAt:'desc'}},events:{orderBy:{createdAt:'asc'}}}}),
+      prisma.order.findMany({where,orderBy:{createdAt:'desc'},skip:(input.data.page-1)*input.data.limit,take:input.data.limit,include:{customer:{select:{id:true,publicId:true,name:true,email:true,phone:true}},vendor:{select:{id:true,publicId:true,name:true,address:true}},delivery:{include:{assignedRider:{select:{id:true,publicId:true,user:{select:{id:true,name:true,phone:true}}}}}},items:{include:{addons:true}},payments:{orderBy:{createdAt:'desc'}},events:{orderBy:{createdAt:'asc'}}}}),
       prisma.order.count({where})
+    ]);
+    return res.json({data,total,page:input.data.page,pageSize:input.data.limit});
+  }catch(error){return next(error);}
+});
+app.get('/api/v1/admin/order-reviews',requireUser,requireAdminPermission('orders.read'),async(req,res,next)=>{
+  const input=z.object({q:z.string().trim().max(120).optional(),page:z.coerce.number().int().min(1).default(1),limit:z.coerce.number().int().min(1).max(100).default(25)}).safeParse(req.query);
+  if(!input.success)return res.status(400).json({error:{code:'INVALID_QUERY',message:'Review search or pagination is invalid.'}});
+  const q=input.data.q;
+  const where:Prisma.OrderReviewWhereInput={order:{is:{isDemo:false}},...(q?{OR:[
+    {orderId:{contains:q,mode:'insensitive'}},
+    {customer:{publicId:{contains:q,mode:'insensitive'}}},
+    {customer:{name:{contains:q,mode:'insensitive'}}},
+    {vendor:{publicId:{contains:q,mode:'insensitive'}}},
+    {vendor:{name:{contains:q,mode:'insensitive'}}},
+    {rider:{is:{publicId:{contains:q,mode:'insensitive'}}}},
+    {rider:{is:{user:{is:{name:{contains:q,mode:'insensitive'}}}}}},
+    ...(/^[0-9]+$/.test(q)?[{order:{is:{displayNumber:Number(q)}}}]:[]),
+  ]}:{} )};
+  try{
+    const [data,total]=await Promise.all([
+      prisma.orderReview.findMany({where,orderBy:{createdAt:'desc'},skip:(input.data.page-1)*input.data.limit,take:input.data.limit,include:{order:{select:{id:true,displayNumber:true,createdAt:true}},customer:{select:{id:true,publicId:true,name:true}},vendor:{select:{id:true,publicId:true,name:true}},rider:{select:{id:true,publicId:true,user:{select:{name:true}}}}}}),
+      prisma.orderReview.count({where}),
     ]);
     return res.json({data,total,page:input.data.page,pageSize:input.data.limit});
   }catch(error){return next(error);}
@@ -2349,10 +2371,10 @@ app.patch('/api/v1/admin/orders/:orderId/rider',requireUser,requireAdminPermissi
 app.get('/api/v1/admin/customers',requireUser,requireAdminPermission('customers.read'),async(req,res,next)=>{
   const input=z.object({q:z.string().trim().max(120).optional(),page:z.coerce.number().int().min(1).default(1),limit:z.coerce.number().int().min(1).max(100).default(25)}).safeParse(req.query);
   if(!input.success)return res.status(400).json({error:{code:'INVALID_QUERY',message:'Customer search or pagination is invalid.'}});
-  const where:Prisma.UserWhereInput={isDemo:false,roles:{has:Role.CUSTOMER},...(input.data.q?{OR:[{name:{contains:input.data.q,mode:'insensitive'}},{email:{contains:input.data.q,mode:'insensitive'}},{phone:{contains:input.data.q}}]}:{})};
+  const where:Prisma.UserWhereInput={isDemo:false,roles:{has:Role.CUSTOMER},...(input.data.q?{OR:[{publicId:{contains:input.data.q,mode:'insensitive'}},{name:{contains:input.data.q,mode:'insensitive'}},{email:{contains:input.data.q,mode:'insensitive'}},{phone:{contains:input.data.q}}]}:{})};
   try{
     const [data,total]=await Promise.all([
-      prisma.user.findMany({where,orderBy:{createdAt:'desc'},skip:(input.data.page-1)*input.data.limit,take:input.data.limit,select:{id:true,name:true,email:true,phone:true,createdAt:true,wallets:{where:{role:Role.CUSTOMER},take:1,select:{balanceMinor:true,status:true}},_count:{select:{orders:true,addresses:true}}}}),
+      prisma.user.findMany({where,orderBy:{createdAt:'desc'},skip:(input.data.page-1)*input.data.limit,take:input.data.limit,select:{id:true,publicId:true,name:true,email:true,phone:true,createdAt:true,wallets:{where:{role:Role.CUSTOMER},take:1,select:{balanceMinor:true,status:true}},_count:{select:{orders:true,addresses:true}}}}),
       prisma.user.count({where})
     ]);
     return res.json({data:data.map(({wallets,...user})=>({...user,wallet:wallets[0]??null})),total,page:input.data.page,pageSize:input.data.limit});
@@ -2361,10 +2383,10 @@ app.get('/api/v1/admin/customers',requireUser,requireAdminPermission('customers.
 app.get('/api/v1/admin/vendors',requireUser,requireAdminPermission('vendors.read'),async(req,res,next)=>{
   const input=z.object({q:z.string().trim().max(120).optional(),status:z.nativeEnum(VendorStatus).optional(),page:z.coerce.number().int().min(1).default(1),limit:z.coerce.number().int().min(1).max(100).default(25)}).safeParse(req.query);
   if(!input.success)return res.status(400).json({error:{code:'INVALID_QUERY',message:'Vendor search or pagination is invalid.'}});
-  const where:Prisma.VendorWhereInput={isDemo:false,...(input.data.status?{status:input.data.status}:{}),...(input.data.q?{OR:[{name:{contains:input.data.q,mode:'insensitive'}},{address:{contains:input.data.q,mode:'insensitive'}},{owner:{name:{contains:input.data.q,mode:'insensitive'}}}]}:{})};
+  const where:Prisma.VendorWhereInput={isDemo:false,...(input.data.status?{status:input.data.status}:{}),...(input.data.q?{OR:[{publicId:{contains:input.data.q,mode:'insensitive'}},{name:{contains:input.data.q,mode:'insensitive'}},{address:{contains:input.data.q,mode:'insensitive'}},{owner:{name:{contains:input.data.q,mode:'insensitive'}}}]}:{})};
   try{
     const [data,total]=await Promise.all([
-      prisma.vendor.findMany({where,orderBy:{createdAt:'desc'},skip:(input.data.page-1)*input.data.limit,take:input.data.limit,select:{id:true,name:true,address:true,status:true,isOpen:true,createdAt:true,contactPhone:true,owner:{select:{id:true,name:true,email:true,phone:true}},_count:{select:{products:true,orders:true}}}}),
+      prisma.vendor.findMany({where,orderBy:{createdAt:'desc'},skip:(input.data.page-1)*input.data.limit,take:input.data.limit,select:{id:true,publicId:true,name:true,address:true,status:true,isOpen:true,createdAt:true,contactPhone:true,owner:{select:{id:true,name:true,email:true,phone:true}},_count:{select:{products:true,orders:true}}}}),
       prisma.vendor.count({where})
     ]);
     return res.json({data,total,page:input.data.page,pageSize:input.data.limit});
@@ -2373,10 +2395,10 @@ app.get('/api/v1/admin/vendors',requireUser,requireAdminPermission('vendors.read
 app.get('/api/v1/admin/riders',requireUser,requireAdminPermission('riders.read'),async(req,res,next)=>{
   const input=z.object({q:z.string().trim().max(120).optional(),status:z.nativeEnum(VendorStatus).optional(),page:z.coerce.number().int().min(1).default(1),limit:z.coerce.number().int().min(1).max(100).default(25)}).safeParse(req.query);
   if(!input.success)return res.status(400).json({error:{code:'INVALID_QUERY',message:'Rider search or pagination is invalid.'}});
-  const where:Prisma.RiderProfileWhereInput={user:{isDemo:false,...(input.data.q?{OR:[{name:{contains:input.data.q,mode:'insensitive'}},{email:{contains:input.data.q,mode:'insensitive'}},{phone:{contains:input.data.q}}]}:{})},...(input.data.status?{status:input.data.status}:{})};
+  const where:Prisma.RiderProfileWhereInput={user:{isDemo:false},...(input.data.status?{status:input.data.status}:{}),...(input.data.q?{OR:[{publicId:{contains:input.data.q,mode:'insensitive'}},{user:{is:{OR:[{publicId:{contains:input.data.q,mode:'insensitive'}},{name:{contains:input.data.q,mode:'insensitive'}},{email:{contains:input.data.q,mode:'insensitive'}},{phone:{contains:input.data.q}}]}}}]}:{})};
   try{
     const [riders,total]=await Promise.all([
-      prisma.riderProfile.findMany({where,orderBy:{user:{createdAt:'desc'}},skip:(input.data.page-1)*input.data.limit,take:input.data.limit,select:{id:true,status:true,available:true,vehicleType:true,serviceArea:true,location:{select:{latitude:true,longitude:true,updatedAt:true}},user:{select:{id:true,name:true,email:true,phone:true,createdAt:true}},_count:{select:{deliveries:true}}}}),
+      prisma.riderProfile.findMany({where,orderBy:{user:{createdAt:'desc'}},skip:(input.data.page-1)*input.data.limit,take:input.data.limit,select:{id:true,publicId:true,status:true,available:true,vehicleType:true,serviceArea:true,location:{select:{latitude:true,longitude:true,updatedAt:true}},user:{select:{id:true,publicId:true,name:true,email:true,phone:true,createdAt:true}},_count:{select:{deliveries:true}}}}),
       prisma.riderProfile.count({where})
     ]);
     const freshSince=new Date(Date.now()-5*60_000);
@@ -2552,8 +2574,8 @@ app.patch('/api/v1/admin/rider-appeals/:appealId',requireUser,requireAdminPermis
 app.get('/api/v1/admin/accounts',requireUser,requireAdminPermission('accounts.manage'),async(req,res,next)=>{
   const input=z.object({q:z.string().trim().max(120).optional(),page:z.coerce.number().int().min(1).default(1),limit:z.coerce.number().int().min(1).max(100).default(25)}).safeParse(req.query);
   if(!input.success)return res.status(400).json({error:{code:'INVALID_QUERY',message:'Account search or pagination is invalid.'}});
-  const where:Prisma.UserWhereInput={isDemo:false,...(input.data.q?{OR:[{name:{contains:input.data.q,mode:'insensitive'}},{email:{contains:input.data.q,mode:'insensitive'}},{phone:{contains:input.data.q}}]}:{})};
-  try{const [data,total]=await Promise.all([prisma.user.findMany({where,orderBy:{createdAt:'desc'},skip:(input.data.page-1)*input.data.limit,take:input.data.limit,select:{id:true,name:true,email:true,phone:true,roles:true,createdAt:true,suspendedAt:true,suspensionReason:true}}),prisma.user.count({where})]);return res.json({data,total,page:input.data.page,pageSize:input.data.limit});}catch(error){return next(error);}
+  const where:Prisma.UserWhereInput={isDemo:false,...(input.data.q?{OR:[{publicId:{contains:input.data.q,mode:'insensitive'}},{name:{contains:input.data.q,mode:'insensitive'}},{email:{contains:input.data.q,mode:'insensitive'}},{phone:{contains:input.data.q}}]}:{})};
+  try{const [data,total]=await Promise.all([prisma.user.findMany({where,orderBy:{createdAt:'desc'},skip:(input.data.page-1)*input.data.limit,take:input.data.limit,select:{id:true,publicId:true,name:true,email:true,phone:true,roles:true,createdAt:true,suspendedAt:true,suspensionReason:true}}),prisma.user.count({where})]);return res.json({data,total,page:input.data.page,pageSize:input.data.limit});}catch(error){return next(error);}
 });
 app.patch('/api/v1/admin/accounts/:userId/status',requireUser,requireAdminPermission('accounts.manage'),async(req:AuthRequest,res,next)=>{
   const input=z.object({suspended:z.boolean(),reason:z.string().trim().min(5).max(500)}).safeParse(req.body);

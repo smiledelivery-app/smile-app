@@ -20,20 +20,20 @@ afterEach(() => {
 
 test('configured test code verifies phone signup outside production', async () => {
   process.env.NODE_ENV = 'test';
-  process.env.PHONE_VERIFICATION_TEST_CODE = '123456';
+  process.env.PHONE_VERIFICATION_TEST_CODE = '1234';
 
   const result = await sendPhoneVerification('+2348012345678', 'sms');
 
   assert.equal(result.pinId, 'test-code');
-  assert.equal(await checkPhoneVerification(result.pinId, '+2348012345678', '123456'), true);
-  assert.equal(await checkPhoneVerification(result.pinId, '+2348012345678', '654321'), false);
+  assert.equal(await checkPhoneVerification(result.pinId, '+2348012345678', '1234'), true);
+  assert.equal(await checkPhoneVerification(result.pinId, '+2348012345678', '4321'), false);
 });
 
 test('test code is disabled in production', async () => {
   process.env.NODE_ENV = 'production';
-  process.env.PHONE_VERIFICATION_TEST_CODE = '123456';
+  process.env.PHONE_VERIFICATION_TEST_CODE = '1234';
 
-  assert.equal(await checkPhoneVerification('test-code', '+2348012345678', '123456'), false);
+  assert.equal(await checkPhoneVerification('test-code', '+2348012345678', '1234'), false);
 });
 
 test('invalid configured test code fails explicitly outside production', async () => {
@@ -80,14 +80,14 @@ test('WhatsApp signup sends a positional code using the Infobip template API', a
   assert.equal(payload.messages[0].to, '2348012345678');
   assert.equal(payload.messages[0].content.templateName, 'authentication');
   assert.equal(payload.messages[0].content.language, 'en_GB');
-  assert.match(payload.messages[0].content.templateData.body.placeholders[0], /^\d{6}$/);
+  assert.match(payload.messages[0].content.templateData.body.placeholders[0], /^\d{4}$/);
   assert.equal(payload.messages[0].content.templateData.body.placeholders[1], '15');
   const code = payload.messages[0].content.templateData.body.placeholders[0];
   assert.deepEqual(payload.messages[0].content.templateData.buttons, [
     { type: 'URL', parameter: code },
   ]);
   assert.equal(await checkPhoneVerification(result.pinId, '+2348012345678', code), true);
-  const incorrectCode = code === '000000' ? '000001' : '000000';
+  const incorrectCode = code === '0000' ? '0001' : '0000';
   assert.equal(await checkPhoneVerification(result.pinId, '+2348012345678', incorrectCode), false);
   assert.equal(await checkPhoneVerification(result.pinId, '+2348012345679', code), false);
 });

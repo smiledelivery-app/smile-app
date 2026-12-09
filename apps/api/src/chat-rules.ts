@@ -24,8 +24,8 @@ export function chatSenderFor(input:{
   return null;
 }
 
-export function riderChatCustomer(status:string,customer:{name:string;phone:string|null}){
+export function riderChatCustomer(status:string,customer:{name:string;phone:string|null;publicId?:string|null}){
   if(status==='PICKED_UP')return customer;
-  if(status==='ASSIGNED')return {name:customer.name,phone:null};
+  if(status==='ASSIGNED')return {...customer,phone:null};
   return null;
 }

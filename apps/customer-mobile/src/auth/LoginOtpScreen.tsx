@@ -32,7 +32,7 @@ export default function LoginOtpScreen(p: Props) {
       </Text>
       <FormField
         dark={p.dark}
-        label="Six-digit code"
+        label="Verification code"
         value={p.code}
         onChangeText={value => p.onCode(value.replace(/\D/g, '').slice(0, 4))}
         placeholder="0000"

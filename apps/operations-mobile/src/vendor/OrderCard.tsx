@@ -80,6 +80,7 @@ export default function OrderCard({ order, token, busy, colors, onAction, onVeri
                 minute: '2-digit',
               })}
             </Text>
+            {order.customer?.publicId&&<Text selectable style={s.date}>Customer ID · {order.customer.publicId}</Text>}
           </View>
         </View>
         <View style={[s.statusBadge, { backgroundColor: status.background }]}>
@@ -140,7 +141,7 @@ export default function OrderCard({ order, token, busy, colors, onAction, onVeri
           </View>
           <Text style={s.pickupCopy}>
             {order.delivery.riderName
-              ? `Assigned rider: ${order.delivery.riderName}. Ask them for their six-digit pickup code before handing over the order.`
+              ? `Assigned rider: ${order.delivery.riderName}${order.delivery.riderPublicId?` · ${order.delivery.riderPublicId}`:''}. Ask them for their six-digit pickup code before handing over the order.`
               : 'Ask the rider to show their six-digit pickup code before handing over the order.'}
           </Text>
           <FormField
@@ -169,6 +170,8 @@ export default function OrderCard({ order, token, busy, colors, onAction, onVeri
           <Text style={s.verifiedText}>Pickup verified · rider can continue to the customer.</Text>
         </View>
       )}
+
+      {order.delivery?.riderPublicId&&<Text selectable style={s.pickupCopy}>Rider ID · {order.delivery.riderPublicId}</Text>}
 
       {order.delivery && ['ASSIGNED', 'PICKED_UP'].includes(order.delivery.status) && (
         <VendorDeliveryRouteMap orderId={order.id} status={order.delivery.status} token={token} colors={colors} />

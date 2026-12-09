@@ -221,6 +221,8 @@ export default function OrderDetailScreen({ order, colors, token, demoMode, onBa
               <Text style={s.orderMeta}>
                 #{formatOrderNumber(order.displayNumber, order.id)} · {formatDate(order.createdAt)}
               </Text>
+              {order.vendor?.publicId&&<Text selectable style={s.orderMeta}>Vendor ID · {order.vendor.publicId}</Text>}
+              {order.delivery?.riderPublicId&&<Text selectable style={s.orderMeta}>Rider ID · {order.delivery.riderPublicId}</Text>}
             </View>
           </View>
           <View style={s.heroBottom}>

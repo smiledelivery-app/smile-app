@@ -2,7 +2,7 @@
 
 import {
   BadgeDollarSign, Bike, BellRing, Check, ChevronDown, CircleAlert, ClipboardList, CreditCard, LayoutDashboard, LogOut,
-  MessageSquareWarning, Search, ShieldCheck, SlidersHorizontal, Store, UserCog, Users,
+  MessageSquareWarning, Search, ShieldCheck, SlidersHorizontal, Star, Store, UserCog, Users,
 } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import Link from 'next/link';
@@ -22,7 +22,7 @@ import { api, getToken, queryString, setToken } from '@/lib/api';
 
 type Role = 'ADMIN' | 'SUPER_ADMIN' | 'OPERATIONS_MANAGER' | 'FINANCE_ADMIN' | 'CUSTOMER_SUPPORT' | 'VENDOR_MANAGER' | 'RIDER_MANAGER' | 'MARKETING_MANAGER' | 'ANALYST' | 'READ_ONLY_ADMIN';
 type AdminUser = { userId: string; roles: Role[] };
-type View = 'overview' | 'orders' | 'customers' | 'vendors' | 'riders' | 'accounts' | 'transactions' | 'payment-settings' | 'disputes' | 'audit' | 'access' | 'notifications';
+type View = 'overview' | 'orders' | 'customers' | 'vendors' | 'riders' | 'reviews' | 'accounts' | 'transactions' | 'payment-settings' | 'disputes' | 'audit' | 'access' | 'notifications';
 type Overview = {
   orders: number; completedOrders: number; activeOrders: number; pendingOrders: number; cancelledOrders: number;
   gmvMinor: number; deliveryFeesMinor: number; collectedPaymentsMinor: number; platformRevenueMinor: number | null;
@@ -32,14 +32,15 @@ type Overview = {
   trend: Array<{ day: string; orders: number; gmvMinor: number }>;
 };
 type PageResult<T> = { data: T[]; total: number; page: number; pageSize: number };
-type Order = { id: string; displayNumber?: number|null; status: string; totalMinor: number; subtotalMinor: number; deliveryFeeMinor: number; serviceFeeMinor?: number; deliveryDistanceMeters?: number | null; createdAt: string; customer: { name: string; email: string | null; phone: string | null }; vendor: { name: string }; items: Array<{ nameSnapshot: string; quantity: number }>; payments: Array<{ status: string; provider: string; amountMinor: number }>; delivery: { status: string; assignedRider: { id:string; user: { name: string } } | null } | null };
+type Order = { id: string; displayNumber?: number|null; status: string; totalMinor: number; subtotalMinor: number; deliveryFeeMinor: number; serviceFeeMinor?: number; deliveryDistanceMeters?: number | null; createdAt: string; customer: { publicId:string; name: string; email: string | null; phone: string | null }; vendor: { publicId:string; name: string }; items: Array<{ nameSnapshot: string; quantity: number }>; payments: Array<{ status: string; provider: string; amountMinor: number }>; delivery: { status: string; assignedRider: { id:string; publicId:string; user: { name: string } } | null } | null };
 type AssignableRider = {id:string;status:string;available:boolean;user:{name:string}};
-type Customer = { id: string; name: string; email: string | null; phone: string | null; createdAt: string; wallet: { balanceMinor: number; status: string } | null; _count: { orders: number; addresses: number } };
-type Vendor = { id: string; name: string; address: string; status: string; isOpen: boolean; createdAt: string; owner: { name: string; email: string | null }; _count: { products: number; orders: number } };
-type Rider = { id: string; status: string; available: boolean; vehicleType: string | null; serviceArea: string; createdAt: string; location: { latitude: string; longitude: string; updatedAt: string } | null; user: { name: string; email: string | null; phone: string | null }; _count: { deliveries: number } };
+type Customer = { id: string; publicId:string; name: string; email: string | null; phone: string | null; createdAt: string; wallet: { balanceMinor: number; status: string } | null; _count: { orders: number; addresses: number } };
+type Vendor = { id: string; publicId:string; name: string; address: string; status: string; isOpen: boolean; createdAt: string; owner: { name: string; email: string | null }; _count: { products: number; orders: number } };
+type Rider = { id: string; publicId:string; status: string; available: boolean; vehicleType: string | null; serviceArea: string; createdAt: string; location: { latitude: string; longitude: string; updatedAt: string } | null; user: { name: string; email: string | null; phone: string | null }; _count: { deliveries: number } };
 type Transaction = { id: string; orderId: string; amountMinor: number; status: string; provider: string; providerReference: string | null; createdAt: string; order: { id: string; status: string; displayNumber?: number|null; customer: { name: string }; vendor: { name: string } } };
 type AuditEntry = { id: string; actorId: string; action: string; targetType: string; targetId: string; metadata: unknown; createdAt: string };
-type Account = { id: string; name: string; email: string|null; phone: string|null; roles: string[]; createdAt: string; suspendedAt: string|null; suspensionReason: string|null };
+type Account = { id: string; publicId:string; name: string; email: string|null; phone: string|null; roles: string[]; createdAt: string; suspendedAt: string|null; suspensionReason: string|null };
+type OrderReview = {id:string;createdAt:string;vendorRating:number;vendorComment:string|null;riderRating:number|null;riderComment:string|null;order:{id:string;displayNumber:number|null;createdAt:string};customer:{publicId:string;name:string};vendor:{publicId:string;name:string};rider:{publicId:string;user:{name:string}}|null};
 type RiderAppeal = { id: string; message: string; createdAt: string; rider: { id: string; user: { name: string; email: string|null; phone: string|null } } };
 type OrderFilters = { from: string; to: string; vendorId: string; customerId: string; riderId: string; paymentStatus: string };
 const emptyOrderFilters: OrderFilters = { from: '', to: '', vendorId: '', customerId: '', riderId: '', paymentStatus: '' };
@@ -50,6 +51,7 @@ const routeViews: Record<string, View> = {
   '/customers': 'customers',
   '/vendors': 'vendors',
   '/riders': 'riders',
+  '/reviews': 'reviews',
   '/accounts': 'accounts',
   '/transactions': 'transactions',
   '/payment-settings': 'payment-settings',
@@ -64,6 +66,7 @@ const viewRoutes: Record<View, string> = {
   customers: '/customers',
   vendors: '/vendors',
   riders: '/riders',
+  reviews: '/reviews',
   accounts: '/accounts',
   transactions: '/transactions',
   'payment-settings': '/payment-settings',
@@ -78,6 +81,7 @@ const navItems: Array<{ id: View; label: string; icon: typeof LayoutDashboard }>
   { id: 'customers', label: 'Customers', icon: Users },
   { id: 'vendors', label: 'Vendors', icon: Store },
   { id: 'riders', label: 'Riders', icon: Bike },
+  { id: 'reviews', label: 'Order reviews', icon: Star },
   { id: 'accounts', label: 'Accounts', icon: UserCog },
   { id: 'transactions', label: 'Transactions', icon: CreditCard },
   { id: 'payment-settings', label: 'Payment settings', icon: SlidersHorizontal },
@@ -87,16 +91,16 @@ const navItems: Array<{ id: View; label: string; icon: typeof LayoutDashboard }>
   { id: 'notifications', label: 'Push notifications', icon: BellRing },
 ];
 const roleCapabilities: Record<Role, View[]> = {
-  ADMIN: ['overview', 'orders', 'customers', 'vendors', 'riders', 'accounts', 'transactions', 'payment-settings', 'disputes', 'audit', 'access', 'notifications'],
-  SUPER_ADMIN: ['overview', 'orders', 'customers', 'vendors', 'riders', 'accounts', 'transactions', 'payment-settings', 'disputes', 'audit', 'access', 'notifications'],
-  OPERATIONS_MANAGER: ['overview', 'orders', 'vendors', 'riders', 'disputes'],
+  ADMIN: ['overview', 'orders', 'customers', 'vendors', 'riders', 'reviews', 'accounts', 'transactions', 'payment-settings', 'disputes', 'audit', 'access', 'notifications'],
+  SUPER_ADMIN: ['overview', 'orders', 'customers', 'vendors', 'riders', 'reviews', 'accounts', 'transactions', 'payment-settings', 'disputes', 'audit', 'access', 'notifications'],
+  OPERATIONS_MANAGER: ['overview', 'orders', 'vendors', 'riders', 'reviews', 'disputes'],
   FINANCE_ADMIN: ['overview', 'transactions', 'payment-settings', 'disputes'],
-  CUSTOMER_SUPPORT: ['overview', 'orders', 'customers', 'disputes'],
+  CUSTOMER_SUPPORT: ['overview', 'orders', 'customers', 'reviews', 'disputes'],
   VENDOR_MANAGER: ['overview', 'vendors'],
   RIDER_MANAGER: ['overview', 'riders'],
   MARKETING_MANAGER: ['overview'],
-  ANALYST: ['overview', 'orders', 'transactions', 'payment-settings'],
-  READ_ONLY_ADMIN: ['overview', 'orders', 'customers', 'vendors', 'riders', 'transactions', 'payment-settings', 'disputes', 'audit'],
+  ANALYST: ['overview', 'orders', 'reviews', 'transactions', 'payment-settings'],
+  READ_ONLY_ADMIN: ['overview', 'orders', 'customers', 'vendors', 'riders', 'reviews', 'transactions', 'payment-settings', 'disputes', 'audit'],
 };
 const money = (minor: number | null | undefined) => minor == null ? '—' : new Intl.NumberFormat('en-NG', { style: 'currency', currency: 'NGN', maximumFractionDigits: 0 }).format(minor / 100);
 const dateLabel = (date: string) => new Intl.DateTimeFormat('en-NG', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Lagos' }).format(new Date(date));
@@ -210,6 +214,7 @@ export default function AdminPage() {
     enabled: ready && view === 'audit',
   });
   const accountsQuery = useQuery({ queryKey: ['accounts', search, page], queryFn: () => api<PageResult<Account>>(`/admin/accounts${queryString({q:search.trim()||undefined,page,limit:20})}`), enabled:ready&&view==='accounts' });
+  const orderReviewsQuery = useQuery({queryKey:['order-reviews',search,page],queryFn:()=>api<PageResult<OrderReview>>(`/admin/order-reviews${queryString({q:search.trim()||undefined,page,limit:20})}`),enabled:ready&&view==='reviews'});
   const appealsQuery = useQuery({ queryKey:['rider-appeals'], queryFn:()=>api<RiderAppeal[]>('/admin/rider-appeals'), enabled:ready&&view==='riders', refetchInterval:30_000 });
   const accountAction = useMutation({ mutationFn:({id,suspended,reason}:{id:string;suspended:boolean;reason:string})=>api(`/admin/accounts/${encodeURIComponent(id)}/status`,{method:'PATCH',body:JSON.stringify({suspended,reason})}),onSuccess:()=>{notify('Account status updated.');queryClient.invalidateQueries({queryKey:['accounts']});},onError:error=>notify(error instanceof Error?error.message:'Account update failed.',true) });
   const appealAction = useMutation({ mutationFn:({id,decision,reason}:{id:string;decision:'REINSTATE'|'REJECT';reason:string})=>api(`/admin/rider-appeals/${encodeURIComponent(id)}`,{method:'PATCH',body:JSON.stringify({decision,reason})}),onSuccess:()=>{notify('Appeal decision recorded.');queryClient.invalidateQueries({queryKey:['rider-appeals']});queryClient.invalidateQueries({queryKey:['riders']});},onError:error=>notify(error instanceof Error?error.message:'Appeal review failed.',true) });
@@ -269,8 +274,9 @@ export default function AdminPage() {
         <div className="page-content">
           {notice && <div className={`notice-banner ${noticeError ? 'notice-error' : ''}`} role={noticeError ? 'alert' : 'status'}>{noticeError ? <CircleAlert size={16} /> : <Check size={16} />}{notice}<button onClick={() => setNotice('')} aria-label="Dismiss">×</button></div>}
           {view === 'overview' && <OverviewView data={overviewQuery.data} error={overviewQuery.error} loading={overviewQuery.isLoading} period={period} setPeriod={setPeriod} fromDate={fromDate} toDate={toDate} setFromDate={setFromDate} setToDate={setToDate} />}
-          {view !== 'overview' && view !== 'payment-settings' && view !== 'audit' && view !== 'access' && view !== 'disputes' && view !== 'notifications' && view !== 'accounts' && <ListView view={view} query={listQuery} search={search} setSearch={value => { setSearch(value); setPage(1); }} statusFilter={statusFilter} setStatusFilter={value => { setStatusFilter(value); setPage(1); }} page={page} setPage={setPage} canReview={canReview} runReview={runReview} orderFilters={orderFilters} setOrderFilters={filters => { setOrderFilters(filters); setPage(1); }} canManageOrderRiders={canManageOrderRiders} assignableRiders={assignableRiders.data?.data??[]} assignmentPending={riderAssignment.isPending} onAssignOrderRider={assignOrderRider} />}
+          {view !== 'overview' && view !== 'payment-settings' && view !== 'audit' && view !== 'access' && view !== 'disputes' && view !== 'notifications' && view !== 'accounts' && view !== 'reviews' && <ListView view={view} query={listQuery} search={search} setSearch={value => { setSearch(value); setPage(1); }} statusFilter={statusFilter} setStatusFilter={value => { setStatusFilter(value); setPage(1); }} page={page} setPage={setPage} canReview={canReview} runReview={runReview} orderFilters={orderFilters} setOrderFilters={filters => { setOrderFilters(filters); setPage(1); }} canManageOrderRiders={canManageOrderRiders} assignableRiders={assignableRiders.data?.data??[]} assignmentPending={riderAssignment.isPending} onAssignOrderRider={assignOrderRider} />}
           {view === 'accounts' && <AccountsView query={accountsQuery} search={search} setSearch={value=>{setSearch(value);setPage(1);}} page={page} setPage={setPage} onAction={runAccountAction} />}
+          {view === 'reviews' && <OrderReviewsView query={orderReviewsQuery} search={search} setSearch={value=>{setSearch(value);setPage(1);}} page={page} setPage={setPage} />}
           {view === 'riders' && <RiderAppealsView appeals={appealsQuery.data??[]} loading={appealsQuery.isLoading} error={appealsQuery.error} onAction={runAppealAction} />}
           {view === 'payment-settings' && <PaymentSettingsView canManage={user.roles.some(role => role === 'ADMIN' || role === 'SUPER_ADMIN' || role === 'FINANCE_ADMIN')} />}
           {view === 'audit' && <AuditView query={auditQuery} />}
@@ -284,8 +290,19 @@ export default function AdminPage() {
   );
 }
 
+function OrderReviewsView({query,search,setSearch,page,setPage}:{query:UseQueryResult<PageResult<OrderReview>,Error>;search:string;setSearch:(value:string)=>void;page:number;setPage:(value:number)=>void}) {
+  return <>
+    <PageHeading eyebrow="CUSTOMER FEEDBACK" title="Order reviews" description="Vendor and rider ratings submitted after completed orders." />
+    <Card className="panel data-panel">
+      <div className="table-toolbar"><label className="search-field"><Search size={16}/><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search order, customer, vendor or rider ID" aria-label="Search order reviews"/></label><span className="record-count">{query.data?.total??0} reviews</span></div>
+      {query.isLoading?<LoadingRows/>:query.error?<ErrorState error={query.error}/>:!query.data?.data.length?<EmptyState>No order reviews found.</EmptyState>:<div className="table-scroll"><table><thead><tr><th>ORDER / CUSTOMER</th><th>VENDOR REVIEW</th><th>RIDER REVIEW</th><th>SUBMITTED</th></tr></thead><tbody>{query.data.data.map(review=><tr key={review.id}><td>{orderNumber(review.order)}<small className="table-subtext">{review.customer.name} · {review.customer.publicId}</small></td><td><strong>{review.vendor.name}</strong><small className="table-subtext">{review.vendor.publicId} · {review.vendorRating}/5</small><small className="table-subtext">{review.vendorComment||'No comment'}</small></td><td>{review.rider?<><strong>{review.rider.user.name}</strong><small className="table-subtext">{review.rider.publicId} · {review.riderRating??'—'}/5</small><small className="table-subtext">{review.riderComment||'No comment'}</small></>:'No rider review'}</td><td>{dateLabel(review.createdAt)}</td></tr>)}</tbody></table></div>}
+      {!!query.data?.total&&<div className="pagination"><span>Page {page} of {Math.max(1,Math.ceil(query.data.total/query.data.pageSize))}</span><div><Button variant="outline" className="button button-secondary" disabled={page<=1} onClick={()=>setPage(page-1)}>Previous</Button><Button variant="outline" className="button button-secondary" disabled={page>=Math.ceil(query.data.total/query.data.pageSize)} onClick={()=>setPage(page+1)}>Next</Button></div></div>}
+    </Card>
+  </>;
+}
+
 function AccountsView({query,search,setSearch,page,setPage,onAction}:{query:UseQueryResult<PageResult<Account>,Error>;search:string;setSearch:(value:string)=>void;page:number;setPage:(value:number)=>void;onAction:(account:Account,suspended:boolean)=>void}) {
-  return <><PageHeading eyebrow="ACCOUNT SECURITY" title="User accounts" description="Suspend or reinstate customer, vendor, and rider accounts. Suspended accounts cannot sign in."/><Card className="panel data-panel"><div className="table-toolbar"><label className="search-field"><Search size={16}/><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search accounts" aria-label="Search accounts"/></label><span className="record-count">{query.data?.total??0} accounts</span></div>{query.isLoading?<LoadingRows/>:query.error?<ErrorState error={query.error}/>:!query.data?.data.length?<EmptyState>No accounts found.</EmptyState>:<div className="table-scroll"><table><thead><tr><th>USER</th><th>CONTACT</th><th>ROLES</th><th>STATUS</th><th>JOINED</th><th>ACTION</th></tr></thead><tbody>{query.data.data.map(account=><tr key={account.id}><td>{account.name}<small className="table-subtext mono">{account.id}</small></td><td>{account.email??account.phone??'—'}</td><td>{account.roles.map(role=>role.replaceAll('_',' ')).join(', ')}</td><td><StatusBadge value={account.suspendedAt?'SUSPENDED':'ACTIVE'}/>{account.suspensionReason&&<small className="table-subtext">{account.suspensionReason}</small>}</td><td>{dateOnly(account.createdAt)}</td><td>{account.suspendedAt?<Button className="button button-compact button-primary" onClick={()=>onAction(account,false)}>Reinstate</Button>:<Button variant="destructive" className="button button-compact button-danger" onClick={()=>onAction(account,true)}>Suspend</Button>}</td></tr>)}</tbody></table></div>}{!!query.data?.total&&<div className="pagination"><span>Page {page} of {Math.max(1,Math.ceil(query.data.total/query.data.pageSize))}</span><div><Button variant="outline" className="button button-secondary" disabled={page<=1} onClick={()=>setPage(page-1)}>Previous</Button><Button variant="outline" className="button button-secondary" disabled={page>=Math.ceil(query.data.total/query.data.pageSize)} onClick={()=>setPage(page+1)}>Next</Button></div></div>}</Card></>;
+  return <><PageHeading eyebrow="ACCOUNT SECURITY" title="User accounts" description="Suspend or reinstate customer, vendor, and rider accounts. Suspended accounts cannot sign in."/><Card className="panel data-panel"><div className="table-toolbar"><label className="search-field"><Search size={16}/><input value={search} onChange={event=>setSearch(event.target.value)} placeholder="Search accounts by readable ID or name" aria-label="Search accounts"/></label><span className="record-count">{query.data?.total??0} accounts</span></div>{query.isLoading?<LoadingRows/>:query.error?<ErrorState error={query.error}/>:!query.data?.data.length?<EmptyState>No accounts found.</EmptyState>:<div className="table-scroll"><table><thead><tr><th>USER</th><th>CONTACT</th><th>ROLES</th><th>STATUS</th><th>JOINED</th><th>ACTION</th></tr></thead><tbody>{query.data.data.map(account=><tr key={account.id}><td>{account.name}<small className="table-subtext mono">{account.publicId}</small></td><td>{account.email??account.phone??'—'}</td><td>{account.roles.map(role=>role.replaceAll('_',' ')).join(', ')}</td><td><StatusBadge value={account.suspendedAt?'SUSPENDED':'ACTIVE'}/>{account.suspensionReason&&<small className="table-subtext">{account.suspensionReason}</small>}</td><td>{dateOnly(account.createdAt)}</td><td>{account.suspendedAt?<Button className="button button-compact button-primary" onClick={()=>onAction(account,false)}>Reinstate</Button>:<Button variant="destructive" className="button button-compact button-danger" onClick={()=>onAction(account,true)}>Suspend</Button>}</td></tr>)}</tbody></table></div>}{!!query.data?.total&&<div className="pagination"><span>Page {page} of {Math.max(1,Math.ceil(query.data.total/query.data.pageSize))}</span><div><Button variant="outline" className="button button-secondary" disabled={page<=1} onClick={()=>setPage(page-1)}>Previous</Button><Button variant="outline" className="button button-secondary" disabled={page>=Math.ceil(query.data.total/query.data.pageSize)} onClick={()=>setPage(page+1)}>Next</Button></div></div>}</Card></>;
 }
 
 function RiderAppealsView({appeals,loading,error,onAction}:{appeals:RiderAppeal[];loading:boolean;error:unknown;onAction:(appeal:RiderAppeal,decision:'REINSTATE'|'REJECT')=>void}) {
@@ -362,7 +379,7 @@ function PageHeading({ eyebrow, title, description, children }: { eyebrow: strin
 }
 
 function ListView({ view, query, search, setSearch, statusFilter, setStatusFilter, page, setPage, canReview, runReview, orderFilters, setOrderFilters, canManageOrderRiders, assignableRiders, assignmentPending, onAssignOrderRider }: {
-  view: Exclude<View, 'overview' | 'payment-settings' | 'audit' | 'access' | 'disputes' | 'notifications' | 'accounts'>; query: UseQueryResult<PageResult<Order | Customer | Vendor | Rider | Transaction>, Error>; search: string;
+  view: Exclude<View, 'overview' | 'payment-settings' | 'audit' | 'access' | 'disputes' | 'notifications' | 'accounts' | 'reviews'>; query: UseQueryResult<PageResult<Order | Customer | Vendor | Rider | Transaction>, Error>; search: string;
   setSearch: (value: string) => void; statusFilter: string; setStatusFilter: (value: string) => void; page: number; setPage: (page: number) => void;
   orderFilters: OrderFilters; setOrderFilters: (filters: OrderFilters) => void;
   canReview: (permission: 'vendors' | 'riders') => boolean | undefined;
@@ -386,15 +403,15 @@ function ListView({ view, query, search, setSearch, statusFilter, setStatusFilte
     <PageHeading {...title} />
     <Card className="panel data-panel">
       <div className="table-toolbar">
-        <label className="search-field"><Search size={16} /><input value={search} onChange={event => setSearch(event.target.value)} placeholder={`Search ${view}…`} aria-label={`Search ${view}`} /></label>
+        <label className="search-field"><Search size={16} /><input value={search} onChange={event => setSearch(event.target.value)} placeholder={['customers','vendors','riders'].includes(view)?`Search ${view} by readable ID or name…`:`Search ${view}…`} aria-label={`Search ${view}`} /></label>
         <div className="toolbar-right">{statusOptions.length > 0 && <select className="filter-select" value={statusFilter} onChange={event => setStatusFilter(event.target.value)} aria-label="Filter by status"><option value="">All statuses</option>{statusOptions.map(status => <option key={status} value={status}>{status.replaceAll('_', ' ')}</option>)}</select>}<span className="record-count">{query.data?.total ?? 0} records</span></div>
       </div>
       {view === 'orders' && <OrderFilterBar filters={orderFilters} onChange={setOrderFilters} />}
       {query.isLoading ? <LoadingRows /> : query.error ? <ErrorState error={query.error} /> : !data.length ? <EmptyState>Try another search or clear the selected filters.</EmptyState> : <div className="table-scroll"><table><TableHead view={view} /><tbody>
-        {view === 'orders' && (data as Order[]).map(order => <tr key={order.id}><td className="mono">{orderNumber(order)}</td><td>{order.customer.name}<small className="table-subtext">{order.customer.phone ?? order.customer.email}</small></td><td>{order.vendor.name}</td><td>{dateLabel(order.createdAt)}</td><td><StatusBadge value={order.status} /></td><td>{order.delivery?.assignedRider?.user.name ?? 'Unassigned'}{canManageOrderRiders&&['READY_FOR_PICKUP','RIDER_ASSIGNED'].includes(order.status)&&<div className="order-rider-actions"><select aria-label={`Choose rider for ${orderNumber(order)}`} defaultValue={order.delivery?.assignedRider?.id??''}><option value="">Choose approved rider</option>{assignableRiders.map(rider=><option key={rider.id} value={rider.id}>{rider.user.name}{rider.available?' (available)':''}</option>)}</select><Button size="sm" disabled={assignmentPending||assignableRiders.length===0} onClick={event=>{const select=event.currentTarget.parentElement?.querySelector('select');if(select instanceof HTMLSelectElement&&select.value)onAssignOrderRider(order,select.value);}}>Assign</Button>{order.delivery?.assignedRider&&<Button variant="outline" size="sm" disabled={assignmentPending} onClick={()=>onAssignOrderRider(order,null)}>Unassign</Button>}</div>}</td><td className="align-right money-cell">{money(order.totalMinor)}</td><td><details className="row-details"><summary>Details</summary><div className="details-popover"><strong>Order breakdown</strong><span>Products: {money(order.subtotalMinor)}</span><span>Delivery fee: {money(order.deliveryFeeMinor)}</span><span>Service fee: {money(order.serviceFeeMinor)}</span><span>Items: {order.items.map(item => `${item.quantity} × ${item.nameSnapshot}`).join(', ') || 'No item details'}</span><span>Payment: {order.payments[0] ? `${order.payments[0].provider} · ${order.payments[0].status}` : 'No payment record'}</span></div></details></td></tr>)}
-        {view === 'customers' && (data as Customer[]).map(customer => <tr key={customer.id}><td>{customer.name}</td><td>{customer.email ?? '—'}</td><td>{customer.phone ?? '—'}</td><td>{customer._count.orders}</td><td>{customer._count.addresses}</td><td>{money(customer.wallet?.balanceMinor)}</td><td>{dateOnly(customer.createdAt)}</td></tr>)}
-        {view === 'vendors' && (data as Vendor[]).map(vendor => <tr key={vendor.id}><td>{vendor.name}<small className="table-subtext">{vendor.owner.name}</small></td><td>{vendor.address}</td><td><StatusBadge value={vendor.status} /></td><td>{vendor.isOpen ? 'Open' : 'Closed'}</td><td>{vendor._count.products}</td><td>{vendor._count.orders}</td><td>{dateOnly(vendor.createdAt)}</td><td>{canManage && <ReviewActions status={vendor.status} isOpen={vendor.isOpen} onSelect={(status,isOpen) => runReview('vendors', vendor.id, status,isOpen)} />}</td></tr>)}
-        {view === 'riders' && (data as Rider[]).map(rider => <tr key={rider.id}><td>{rider.user.name}<small className="table-subtext">{rider.user.phone ?? rider.user.email}</small></td><td>{rider.vehicleType ?? '—'}</td><td>{rider.serviceArea || '—'}</td><td><StatusBadge value={rider.status} /></td><td>{rider.available ? rider.location ? 'Available' : 'Location stale' : 'Offline'}</td><td>{rider.location ? `${dateLabel(rider.location.updatedAt)} · fresh` : 'Location unavailable'}</td><td>{rider._count.deliveries}</td><td>{canManage && <ReviewActions status={rider.status} onSelect={status => runReview('riders', rider.id, status)} />}</td></tr>)}
+        {view === 'orders' && (data as Order[]).map(order => <tr key={order.id}><td className="mono">{orderNumber(order)}</td><td>{order.customer.name}<small className="table-subtext mono">{order.customer.publicId}</small><small className="table-subtext">{order.customer.phone ?? order.customer.email}</small></td><td>{order.vendor.name}<small className="table-subtext mono">{order.vendor.publicId}</small></td><td>{dateLabel(order.createdAt)}</td><td><StatusBadge value={order.status} /></td><td>{order.delivery?.assignedRider?.user.name ?? 'Unassigned'}{order.delivery?.assignedRider&&<small className="table-subtext mono">{order.delivery.assignedRider.publicId}</small>}{canManageOrderRiders&&['READY_FOR_PICKUP','RIDER_ASSIGNED'].includes(order.status)&&<div className="order-rider-actions"><select aria-label={`Choose rider for ${orderNumber(order)}`} defaultValue={order.delivery?.assignedRider?.id??''}><option value="">Choose approved rider</option>{assignableRiders.map(rider=><option key={rider.id} value={rider.id}>{rider.user.name}{rider.available?' (available)':''}</option>)}</select><Button size="sm" disabled={assignmentPending||assignableRiders.length===0} onClick={event=>{const select=event.currentTarget.parentElement?.querySelector('select');if(select instanceof HTMLSelectElement&&select.value)onAssignOrderRider(order,select.value);}}>Assign</Button>{order.delivery?.assignedRider&&<Button variant="outline" size="sm" disabled={assignmentPending} onClick={()=>onAssignOrderRider(order,null)}>Unassign</Button>}</div>}</td><td className="align-right money-cell">{money(order.totalMinor)}</td><td><details className="row-details"><summary>Details</summary><div className="details-popover"><strong>Order breakdown</strong><span>Products: {money(order.subtotalMinor)}</span><span>Delivery fee: {money(order.deliveryFeeMinor)}</span><span>Service fee: {money(order.serviceFeeMinor)}</span><span>Items: {order.items.map(item => `${item.quantity} × ${item.nameSnapshot}`).join(', ') || 'No item details'}</span><span>Payment: {order.payments[0] ? `${order.payments[0].provider} · ${order.payments[0].status}` : 'No payment record'}</span></div></details></td></tr>)}
+        {view === 'customers' && (data as Customer[]).map(customer => <tr key={customer.id}><td>{customer.name}<small className="table-subtext mono">{customer.publicId}</small></td><td>{customer.email ?? '—'}</td><td>{customer.phone ?? '—'}</td><td>{customer._count.orders}</td><td>{customer._count.addresses}</td><td>{money(customer.wallet?.balanceMinor)}</td><td>{dateOnly(customer.createdAt)}</td></tr>)}
+        {view === 'vendors' && (data as Vendor[]).map(vendor => <tr key={vendor.id}><td>{vendor.name}<small className="table-subtext mono">{vendor.publicId}</small><small className="table-subtext">{vendor.owner.name}</small></td><td>{vendor.address}</td><td><StatusBadge value={vendor.status} /></td><td>{vendor.isOpen ? 'Open' : 'Closed'}</td><td>{vendor._count.products}</td><td>{vendor._count.orders}</td><td>{dateOnly(vendor.createdAt)}</td><td>{canManage && <ReviewActions status={vendor.status} isOpen={vendor.isOpen} onSelect={(status,isOpen) => runReview('vendors', vendor.id, status,isOpen)} />}</td></tr>)}
+        {view === 'riders' && (data as Rider[]).map(rider => <tr key={rider.id}><td>{rider.user.name}<small className="table-subtext mono">{rider.publicId}</small><small className="table-subtext">{rider.user.phone ?? rider.user.email}</small></td><td>{rider.vehicleType ?? '—'}</td><td>{rider.serviceArea || '—'}</td><td><StatusBadge value={rider.status} /></td><td>{rider.available ? rider.location ? 'Available' : 'Location stale' : 'Offline'}</td><td>{rider.location ? `${dateLabel(rider.location.updatedAt)} · fresh` : 'Location unavailable'}</td><td>{rider._count.deliveries}</td><td>{canManage && <ReviewActions status={rider.status} onSelect={status => runReview('riders', rider.id, status)} />}</td></tr>)}
         {view === 'transactions' && (data as Transaction[]).map(transaction => <tr key={transaction.id}><td className="mono">{transaction.providerReference ?? transaction.id}</td><td>{orderNumber(transaction.order)}</td><td>{transaction.order.customer.name}</td><td>{transaction.order.vendor.name}</td><td>{transaction.provider}</td><td><StatusBadge value={transaction.status} /></td><td>{dateLabel(transaction.createdAt)}</td><td className="align-right money-cell">{money(transaction.amountMinor)}</td></tr>)}
       </tbody></table></div>}
       {!!query.data?.total && <div className="pagination"><span>Page {page} of {Math.max(1, Math.ceil(query.data.total / query.data.pageSize))}</span><div><Button variant="outline" className="button button-secondary" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button><Button variant="outline" className="button button-secondary" disabled={page >= Math.ceil(query.data.total / query.data.pageSize)} onClick={() => setPage(page + 1)}>Next</Button></div></div>}
@@ -415,7 +432,7 @@ function OrderFilterBar({ filters, onChange }: { filters: OrderFilters; onChange
   </div>;
 }
 
-function TableHead({ view }: { view: Exclude<View, 'overview' | 'payment-settings' | 'audit' | 'access' | 'disputes' | 'notifications' | 'accounts'> }) {
+function TableHead({ view }: { view: Exclude<View, 'overview' | 'payment-settings' | 'audit' | 'access' | 'disputes' | 'notifications' | 'accounts' | 'reviews'> }) {
   const columns: Record<typeof view, string[]> = {
     orders: ['ORDER', 'CUSTOMER', 'VENDOR', 'PLACED', 'STATUS', 'RIDER', 'TOTAL', ''],
     customers: ['CUSTOMER', 'EMAIL', 'PHONE', 'ORDERS', 'ADDRESSES', 'WALLET BALANCE', 'JOINED'],
