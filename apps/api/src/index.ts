@@ -2324,7 +2324,7 @@ app.patch('/api/v1/admin/orders/:orderId/rider',requireUser,requireAdminPermissi
     const result=await prisma.$transaction(async tx=>{
       const order=await tx.order.findFirst({where:{id:orderId,isDemo:false},include:{delivery:true}});
       if(!order)throw Object.assign(new Error('Order not found.'),{status:404});
-      if(![OrderStatus.READY_FOR_PICKUP,OrderStatus.RIDER_ASSIGNED].includes(order.status))throw Object.assign(new Error('Rider assignment is only available before pickup.'),{status:409});
+      if(order.status!==OrderStatus.READY_FOR_PICKUP&&order.status!==OrderStatus.RIDER_ASSIGNED)throw Object.assign(new Error('Rider assignment is only available before pickup.'),{status:409});
       if(input.data.riderId){const rider=await tx.riderProfile.findFirst({where:{id:input.data.riderId,status:VendorStatus.APPROVED,user:{isDemo:false,suspendedAt:null}},select:{id:true,available:true}});if(!rider)throw Object.assign(new Error('Choose an approved active rider.'),{status:404});
         const delivery=order.delivery?await tx.delivery.update({where:{id:order.delivery.id},data:{assignedRiderId:rider.id,status:DeliveryStatus.ASSIGNED,assignedAt:new Date()}}):await tx.delivery.create({data:{orderId:order.id,assignedRiderId:rider.id,status:DeliveryStatus.ASSIGNED,assignedAt:new Date()}});
         await tx.riderOffer.updateMany({where:{deliveryId:delivery.id,status:RiderOfferStatus.PENDING},data:{status:RiderOfferStatus.EXPIRED}});
