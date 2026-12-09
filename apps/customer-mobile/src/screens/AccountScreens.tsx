@@ -9,7 +9,7 @@ import { api } from '../services/api';
 import { BackHeader } from '../components/ui';
 import { customerPalette, customerRadius, customerSpace } from '../theme/customer';
 
-export type AccountProfile={id:string;name:string;email:string|null;phone:string|null};
+export type AccountProfile={id:string;publicId?:string;name:string;email:string|null;phone:string|null};
 export type FavoriteProduct={id:string;name:string;imageUrl:string|null;priceMinor:number;vendor:Vendor};
 
 export function EditProfileScreen({session,colors,demoMode,onBack,onSaved}:{session:Session;colors:AppColors;demoMode:boolean;onBack:()=>void;onSaved:(profile:AccountProfile)=>void}){

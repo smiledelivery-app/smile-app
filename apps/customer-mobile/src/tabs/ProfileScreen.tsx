@@ -44,7 +44,7 @@ export default function ProfileScreen({session,colors:c,guest,onSignOut,onSignIn
             <Text style={s.orderButtonText}>View in Orders</Text>
           </Pressable>
         </View>
-        {!guest&&<View style={s.accountIdRow}><Text style={s.accountIdLabel}>CUSTOMER ID</Text><Text selectable style={s.accountIdValue}>{session.user.id}</Text></View>}
+        {!guest&&<View style={s.accountIdRow}><Text style={s.accountIdLabel}>CUSTOMER ID</Text><Text selectable style={s.accountIdValue}>{session.user.publicId??session.user.id}</Text></View>}
         <View style={s.menuList}>
           <Action icon="person-outline" title="Account" onPress={onAccount} p={p}/>
           <Action icon="wallet-outline" title="Payments" onPress={onWallet} p={p}/>

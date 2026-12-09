@@ -82,6 +82,7 @@ enum SupportTicketStatus {
 
 model User {
   id           String   @id @default(cuid())
+  publicId     String   @unique @default(dbgenerated("('customer_'::text || lpad(nextval('customer_id_seq'::regclass)::text, 3, '0'::text))"))
   email        String?  @unique
   phone        String?  @unique
   phoneVerifiedAt DateTime?
@@ -197,6 +198,7 @@ model PushDevice {
 
 model Vendor {
   id String @id @default(cuid())
+  publicId String @unique @default(dbgenerated("('vendor_'::text || lpad(nextval('vendor_id_seq'::regclass)::text, 3, '0'::text))"))
   ownerId String @unique
   ownerName String @default("")
   name String
@@ -430,6 +432,7 @@ model PaystackWebhookEvent {
 
 model RiderProfile {
   id String @id @default(cuid())
+  publicId String @unique @default(dbgenerated("('rider_'::text || lpad(nextval('rider_id_seq'::regclass)::text, 4, '0'::text))"))
   userId String @unique
   status VendorStatus @default(DRAFT)
   available Boolean @default(true)

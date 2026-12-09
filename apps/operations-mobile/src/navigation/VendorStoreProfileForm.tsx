@@ -14,7 +14,7 @@ import { vendorRadius, vendorSpace } from '../theme/vendor';
 import VendorStoreLocationModal from './VendorStoreLocationModal';
 
 export type OperatingHour={dayOfWeek:number;isClosed:boolean;openingTime:string|null;closingTime:string|null};
-export type VendorProfile={id:string;name:string;ownerName:string;description:string;address:string;contactPhone:string|null;openingTime:string;closingTime:string;operatingHours?:OperatingHour[];logoUrl:string|null;coverImageUrl:string|null;cacNumber:string|null;cacDocumentUrl:string|null;latitude:number|string|null;longitude:number|string|null;status:string;isOpen:boolean};
+export type VendorProfile={id:string;publicId?:string;name:string;ownerName:string;description:string;address:string;contactPhone:string|null;openingTime:string;closingTime:string;operatingHours?:OperatingHour[];logoUrl:string|null;coverImageUrl:string|null;cacNumber:string|null;cacDocumentUrl:string|null;latitude:number|string|null;longitude:number|string|null;status:string;isOpen:boolean};
 
 type UploadSignature={cloudName:string;apiKey:string;timestamp:number;folder:string;signature:string};
 type Props={token:string;profile:VendorProfile|null;authorized:boolean;colors:AppColors;onAuthorized:()=>void;onSaved:(profile:VendorProfile)=>void;onCancel?:()=>void;cancelTitle?:string};

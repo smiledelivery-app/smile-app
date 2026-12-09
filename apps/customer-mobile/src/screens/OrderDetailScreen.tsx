@@ -263,7 +263,7 @@ export default function OrderDetailScreen({ order, colors, token, demoMode, onBa
               <View style={s.riderCopy}>
                 <Text style={s.cardEyebrow}>YOUR RIDER</Text>
                 <Text style={s.riderName}>{rider.name}</Text>
-                {chatRiderId&&<Text selectable style={s.riderMeta}>Rider ID · {chatRiderId}</Text>}
+                {chatRiderId&&<Text selectable style={s.riderMeta}>Rider ID · {order.delivery?.riderPublicId??tracking?.riderPublicId??chatRiderId}</Text>}
                 <Text style={s.riderMeta}>
                   {rider.vehicleType ? `${rider.vehicleType.replace(/_/g, ' ').toLowerCase()} · ` : ''}
                   On the way with your order

@@ -963,7 +963,7 @@ app.post('/api/v1/auth/login/otp/verify',async(req,res,next)=>{
 app.get('/api/v1/auth/me',requireUser,(req:AuthRequest,res) => res.json({data:{userId:req.auth!.userId,roles:req.auth!.roles,isDemo:req.auth!.demoAccess}}));
 app.get('/api/v1/auth/profile',requireUser,async(req:AuthRequest,res,next)=>{
   try{
-    const user=await prisma.user.findUnique({where:{id:req.auth!.userId},select:{id:true,name:true,email:true,phone:true}});
+    const user=await prisma.user.findUnique({where:{id:req.auth!.userId},select:{id:true,publicId:true,name:true,email:true,phone:true}});
     if(!user)return res.status(404).json({error:{code:'ACCOUNT_NOT_FOUND',message:'Account not found.'}});
     return res.json({data:user});
   }catch(error){return next(error);}
@@ -975,7 +975,7 @@ app.patch('/api/v1/auth/profile',requireUser,async(req:AuthRequest,res,next)=>{
     const current=await prisma.user.findUnique({where:{id:req.auth!.userId},select:{phone:true}});
     if(!current)return res.status(404).json({error:{code:'ACCOUNT_NOT_FOUND',message:'Account not found.'}});
     if(input.data.phone!==current.phone)return res.status(409).json({error:{code:'PHONE_VERIFICATION_REQUIRED',message:'Phone number changes must be verified before they can be saved.'}});
-    const user=await prisma.user.update({where:{id:req.auth!.userId},data:{name:input.data.name,phone:input.data.phone},select:{id:true,name:true,email:true,phone:true}});
+    const user=await prisma.user.update({where:{id:req.auth!.userId},data:{name:input.data.name,phone:input.data.phone},select:{id:true,publicId:true,name:true,email:true,phone:true}});
     return res.json({data:user});
   }catch(error){
     if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2002')return res.status(409).json({error:{code:'PHONE_IN_USE',message:'That phone number is already linked to another account.'}});
@@ -1179,7 +1179,7 @@ app.post('/api/v1/rider/onboarding',requireUser,requireRoleContext(Role.RIDER,tr
   }catch(error){if(error instanceof PaystackAccountResolutionError)return res.status(400).json({error:{code:'PAYOUT_ACCOUNT_MISMATCH',message:'The account number could not be matched to the selected bank. Check both details and try again.'}});if(error instanceof PaystackError)return res.status(503).json({error:{code:'BANK_VERIFICATION_UNAVAILABLE',message:'Bank verification is temporarily unavailable. Please try again later.'}});if(error instanceof Error&&error.message.includes('RIDER_PII_ENCRYPTION_KEY'))return res.status(503).json({error:{code:'PII_ENCRYPTION_UNAVAILABLE',message:'Rider identity storage is not configured.'}});if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2002')return res.status(409).json({error:{code:'APPLICATION_EXISTS',message:'A rider application already exists.'}});return next(error);}
 });
 app.get('/api/v1/rider/profile',requireUser,requireRole(Role.RIDER),async(req:AuthRequest,res,next)=>{
-  try{const profile=await prisma.riderProfile.findUnique({where:{userId:req.auth!.userId},select:{id:true,status:true,available:true,vehicleType:true,serviceArea:true,profileImageUrl:true,location:{select:{updatedAt:true}}}});if(!profile)return res.status(404).json({error:{code:'RIDER_PROFILE_NOT_FOUND',message:'No rider application is linked to this account.'}});return res.json({data:{...profile,suspended:profile.status===VendorStatus.SUSPENDED}});}catch(error){return next(error);}
+  try{const profile=await prisma.riderProfile.findUnique({where:{userId:req.auth!.userId},select:{id:true,publicId:true,status:true,available:true,vehicleType:true,serviceArea:true,profileImageUrl:true,location:{select:{updatedAt:true}}}});if(!profile)return res.status(404).json({error:{code:'RIDER_PROFILE_NOT_FOUND',message:'No rider application is linked to this account.'}});return res.json({data:{...profile,suspended:profile.status===VendorStatus.SUSPENDED}});}catch(error){return next(error);}
 });
 app.put('/api/v1/rider/availability',requireUser,requireRole(Role.RIDER),async(req:AuthRequest,res,next)=>{
   const input=z.object({available:z.boolean()}).safeParse(req.body);if(!input.success)return res.status(400).json({error:{code:'INVALID_AVAILABILITY',message:'Availability must be true or false.'}});
@@ -2121,7 +2121,7 @@ app.get('/api/v1/orders',requireUser,requireRole(Role.CUSTOMER),async (req:AuthR
   try {
     const rows=await prisma.order.findMany({where:{customerId:req.auth!.userId},orderBy:{createdAt:'desc'},take:50,include:{items:{include:{addons:true,product:{select:{imageUrl:true}}}},vendor:{select:{id:true,name:true}},events:{select:{id:true,status:true,note:true,createdAt:true},orderBy:{createdAt:'asc'}},delivery:{include:{assignedRider:{include:{user:{select:{name:true,phone:true}}}}}}}});
     const hasProofSecret=Boolean(deliveryProofSecret());
-    const data=rows.map(({delivery,...order})=>{const riderVisible=Boolean(delivery?.assignedRiderId&&activeDeliveryStatuses.includes(delivery.status));return{...order,delivery:delivery?{status:delivery.status,assignedAt:delivery.assignedAt,riderId:delivery.assignedRiderId,riderName:riderVisible?delivery.assignedRider?.user.name??null:null,riderPhone:riderVisible?delivery.assignedRider?.user.phone??null:null,riderVehicleType:riderVisible?delivery.assignedRider?.vehicleType??null:null}:null,deliveryCode:hasProofSecret&&delivery?.assignedRiderId&&activeDeliveryStatuses.includes(delivery.status)?deliveryOtp(delivery.id,delivery.assignedRiderId):null};});
+    const data=rows.map(({delivery,...order})=>{const riderVisible=Boolean(delivery?.assignedRiderId&&activeDeliveryStatuses.includes(delivery.status));return{...order,delivery:delivery?{status:delivery.status,assignedAt:delivery.assignedAt,riderId:delivery.assignedRiderId,riderPublicId:delivery.assignedRider?.publicId??null,riderName:riderVisible?delivery.assignedRider?.user.name??null:null,riderPhone:riderVisible?delivery.assignedRider?.user.phone??null:null,riderVehicleType:riderVisible?delivery.assignedRider?.vehicleType??null:null}:null,deliveryCode:hasProofSecret&&delivery?.assignedRiderId&&activeDeliveryStatuses.includes(delivery.status)?deliveryOtp(delivery.id,delivery.assignedRiderId):null};});
     return res.json({data});
   }
   catch(error) { return next(error); }
@@ -2136,7 +2136,7 @@ app.post('/api/v1/orders/:orderId/review',requireUser,requireRole(Role.CUSTOMER)
 });
 app.get('/api/v1/orders/:orderId/tracking',requireUser,requireRole(Role.CUSTOMER),async(req:AuthRequest,res,next)=>{
   try{
-    const order=await prisma.order.findFirst({where:{id:routeParam(req,'orderId'),customerId:req.auth!.userId},select:{id:true,vendor:{select:{id:true,name:true,address:true,latitude:true,longitude:true,geocodedAt:true}},address:{select:{id:true,line1:true,city:true,latitude:true,longitude:true,geocodedAt:true}},delivery:{select:{id:true,status:true,assignedRiderId:true,assignedRider:{select:{location:{select:{latitude:true,longitude:true,updatedAt:true}}}}}}}});
+    const order=await prisma.order.findFirst({where:{id:routeParam(req,'orderId'),customerId:req.auth!.userId},select:{id:true,vendor:{select:{id:true,name:true,address:true,latitude:true,longitude:true,geocodedAt:true}},address:{select:{id:true,line1:true,city:true,latitude:true,longitude:true,geocodedAt:true}},delivery:{select:{id:true,status:true,assignedRiderId:true,assignedRider:{select:{publicId:true,location:{select:{latitude:true,longitude:true,updatedAt:true}}}}}}}});
     if(!order)return res.status(404).json({error:{code:'ORDER_NOT_FOUND',message:'This order was not found.'}});
     const delivery=order.delivery;
     if(!delivery||!delivery.assignedRiderId||!activeDeliveryStatuses.includes(delivery.status))return res.status(409).json({error:{code:'TRACKING_UNAVAILABLE',message:'Live rider tracking is available after a rider is assigned.'}});
@@ -2145,7 +2145,7 @@ app.get('/api/v1/orders/:orderId/tracking',requireUser,requireRole(Role.CUSTOMER
     const rider=location&&Date.now()-location.updatedAt.getTime()<5*60_000
       ?{latitude:Number(location.latitude),longitude:Number(location.longitude),updatedAt:location.updatedAt.toISOString()}
       :null;
-    return res.json({data:{deliveryId:delivery.id,deliveryStatus:delivery.status,riderId:delivery.assignedRiderId,vendor:{name:order.vendor.name,latitude:vendorPoint?.latitude??null,longitude:vendorPoint?.longitude??null},customer:{latitude:customerPoint?.latitude??null,longitude:customerPoint?.longitude??null},rider}});
+    return res.json({data:{deliveryId:delivery.id,deliveryStatus:delivery.status,riderId:delivery.assignedRiderId,riderPublicId:delivery.assignedRider?.publicId??null,vendor:{name:order.vendor.name,latitude:vendorPoint?.latitude??null,longitude:vendorPoint?.longitude??null},customer:{latitude:customerPoint?.latitude??null,longitude:customerPoint?.longitude??null},rider}});
   }catch(error){return next(error);}
 });
 app.get('/api/v1/wallet/transactions',requireUser,requireRole(Role.CUSTOMER),async(req:AuthRequest,res,next)=>{
