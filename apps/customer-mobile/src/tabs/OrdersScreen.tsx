@@ -1,7 +1,7 @@
 import { AppText as Text, CancellationReasonModal, type CancellationReason } from '@makanza/mobile-ui';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ActivityIndicator, Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View, type ImageStyle, type StyleProp, type ViewStyle } from 'react-native';
+import { ActivityIndicator, Alert, Image, Modal, Pressable, RefreshControl, ScrollView, StyleSheet, View, type ImageStyle, type StyleProp, type ViewStyle } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { CustomerOrder, Product } from '@makanza/mobile-core';
 import { Ionicons } from '../components/AppIcon';
@@ -20,7 +20,6 @@ import {
   isOrderCancelled,
   isOrderCompleted,
   isOrderOngoing,
-  isOrderUnpaidOrFailed,
   type HistoryFilter,
   type OrderTab,
 } from '../utils/orders';
@@ -40,15 +39,12 @@ type Props = {
 };
 
 const ORDER_TABS: ReadonlyArray<{ id: OrderTab; label: string }> = [
+  { id: 'cart', label: 'Cart' },
   { id: 'ongoing', label: 'Ongoing' },
-  { id: 'completed', label: 'Completed' },
-  { id: 'cancelled', label: 'Cancelled' },
 ];
 
 const HISTORY_FILTERS: ReadonlyArray<{ id: HistoryFilter; label: string }> = [
-  { id: 'all', label: 'All initiated' },
-  { id: 'ongoing', label: 'Ongoing' },
-  { id: 'unpaid', label: 'Unpaid / Failed' },
+  { id: 'all', label: 'All history' },
   { id: 'completed', label: 'Completed' },
   { id: 'cancelled', label: 'Cancelled' },
 ];
@@ -93,22 +89,14 @@ function statusTone(order: CustomerOrder) {
 }
 
 function emptyCopy(tab: OrderTab) {
+  if (tab === 'cart') return { title: 'Your cart is clear', body: 'Orders awaiting payment will stay here so you can continue checkout or remove them.' };
   if (tab === 'ongoing') {
     return {
       title: 'No ongoing orders',
       body: 'Only orders with a confirmed payment that are still on the way appear here.',
     };
   }
-  if (tab === 'completed') {
-    return {
-      title: 'No completed orders yet',
-      body: 'Orders that have been delivered to you will appear here.',
-    };
-  }
-  return {
-    title: 'No cancelled orders',
-    body: 'Cancelled, rejected, or refunded orders will appear here.',
-  };
+  return { title: 'No ongoing orders', body: 'Paid orders being prepared or delivered will appear here.' };
 }
 
 export default function OrdersScreen({
@@ -125,7 +113,7 @@ export default function OrdersScreen({
   onPayOrder,
 }: Props) {
   const insets = useSafeAreaInsets();
-  const [activeTab, setActiveTab] = useState<OrderTab>('ongoing');
+  const [activeTab, setActiveTab] = useState<OrderTab>('cart');
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('all');
   const [cancelOrderId, setCancelOrderId] = useState<string | null>(null);
@@ -140,7 +128,6 @@ export default function OrdersScreen({
   const tabCounts = useMemo(() => getOrderTabCounts(orders), [orders]);
   const visibleOrders = useMemo(() => filterOrdersByTab(orders, activeTab), [orders, activeTab]);
   const historyOrders = useMemo(() => filterHistoryOrders(orders, historyFilter), [orders, historyFilter]);
-  const unpaidCount = useMemo(() => orders.filter(isOrderUnpaidOrFailed).length, [orders]);
   const cancelTarget = useMemo(() => orders.find(order => order.id === cancelOrderId) ?? null, [orders, cancelOrderId]);
 
   useEffect(() => {
@@ -183,6 +170,11 @@ export default function OrdersScreen({
     setHistoryFilter('all');
     setHistoryOpen(true);
   };
+
+  const deleteFromCart = (order:CustomerOrder) => Alert.alert('Remove unpaid order?', 'This cancels the unpaid order and moves it to Order history.', [
+    {text:'Keep in cart',style:'cancel'},
+    {text:'Remove order',style:'destructive',onPress:()=>onCancel(order.id,'OTHER','Removed from cart')},
+  ]);
 
   const renderOrderCard = (order: CustomerOrder, fromHistory = false) => {
     const tone = statusTone(order);
@@ -367,7 +359,15 @@ export default function OrdersScreen({
             )}
           </Pressable>
 
-          {(canCancel || ongoing) && (ongoing || fromHistory) && (
+          {!fromHistory && activeTab === 'cart' && paymentRetryable ? (
+            <View style={s.cardFooter}>
+              <Text style={s.footerLabel}>Payment incomplete</Text>
+              <Pressable accessibilityRole="button" accessibilityLabel="Remove unpaid order from cart" onPress={() => deleteFromCart(order)} style={({ pressed }) => [s.cancelAction, pressed && s.pressed]}>
+                <Ionicons name="trash-outline" size={15} color={c.danger} />
+                <Text style={s.cancelText}>Delete</Text>
+              </Pressable>
+            </View>
+          ) : (canCancel || ongoing) && (ongoing || fromHistory) && (
             <View style={s.cardFooter}>
               <Text style={s.footerLabel}>{ongoing&&!canCancel?'Need to report an issue?':paymentDue ? 'No longer want this order?' : 'Need to change your plans?'}</Text>
               <Pressable
@@ -399,7 +399,7 @@ export default function OrdersScreen({
             <Text style={s.headerTitle}>Your orders</Text>
             <Text numberOfLines={1} style={s.headerSubtitle}>
               {hasAccount && orders.length
-                ? `${tabCounts.ongoing} ongoing · ${orders.length} initiated`
+                ? `${tabCounts.cart} in cart · ${tabCounts.ongoing} ongoing`
                 : 'Track paid deliveries and past orders'}
             </Text>
           </View>
@@ -419,12 +419,11 @@ export default function OrdersScreen({
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Order history"
-            accessibilityHint="Shows all orders you have ever initiated"
+            accessibilityHint="Shows completed and cancelled orders"
             onPress={openHistory}
             style={({ pressed }) => [s.headerActionButton, s.historyActionButton, pressed && s.pressed]}
           >
             <MaterialCommunityIcons name="history" size={21} color={c.primary} />
-            {hasAccount && unpaidCount > 0 && <View style={s.historyBadgeDot} />}
           </Pressable>
         </View>
       </View>
@@ -487,10 +486,10 @@ export default function OrdersScreen({
             </View>
             <Text style={s.emptyTitle}>{empty.title}</Text>
             <Text style={s.stateCopy}>{empty.body}</Text>
-            {orders.length > 0 && (
+            {orders.some(order=>isOrderCompleted(order)||isOrderCancelled(order)) && (
               <Pressable accessibilityRole="button" onPress={openHistory} style={s.secondaryButton}>
                 <MaterialCommunityIcons name="history" size={17} color={c.primary} />
-                <Text style={s.secondaryButtonText}>View all initiated orders ({orders.length})</Text>
+                <Text style={s.secondaryButtonText}>View order history</Text>
               </Pressable>
             )}
           </View>
@@ -506,11 +505,7 @@ export default function OrdersScreen({
             <View style={s.listHeading}>
               <View>
                 <Text style={s.listTitle}>
-                  {activeTab === 'ongoing'
-                    ? 'PAID & IN PROGRESS'
-                    : activeTab === 'completed'
-                      ? 'DELIVERED ORDERS'
-                      : 'CANCELLED ORDERS'}
+                  {activeTab === 'cart' ? 'AWAITING PAYMENT' : 'PAID & IN PROGRESS'}
                 </Text>
                 <Text style={s.listSubtitle}>
                   {visibleOrders.length} {visibleOrders.length === 1 ? 'order' : 'orders'}
@@ -519,7 +514,7 @@ export default function OrdersScreen({
               </View>
               <View style={s.countBadge}>
                 <Ionicons
-                  name={activeTab === 'ongoing' ? 'radio-button-on' : activeTab === 'completed' ? 'checkmark-circle-outline' : 'close-circle-outline'}
+                  name={activeTab === 'ongoing' ? 'radio-button-on' : 'cart-outline'}
                   size={13}
                   color={c.primary}
                 />
@@ -547,7 +542,7 @@ export default function OrdersScreen({
             </Pressable>
             <View style={s.historyHeaderCopy}>
               <Text style={s.historyHeaderTitle}>Order history</Text>
-              <Text style={s.historyHeaderSubtitle}>All orders you’ve initiated</Text>
+              <Text style={s.historyHeaderSubtitle}>Completed and cancelled orders</Text>
             </View>
           </View>
           <View style={s.historyBody}>
@@ -577,10 +572,10 @@ export default function OrdersScreen({
                   </View>
                   <View style={s.historyBannerCopy}>
                     <Text style={s.historyBannerTitle}>
-                      {orders.length} {orders.length === 1 ? 'initiated order' : 'initiated orders'}
+                      {historyOrders.length} {historyOrders.length === 1 ? 'order' : 'orders'}
                     </Text>
                     <Text style={s.historyBannerText}>
-                      Includes unpaid checkouts, failed payments, ongoing deliveries, completed, and cancelled orders.
+                      Completed and cancelled orders are kept here for reference.
                     </Text>
                   </View>
                 </View>
@@ -614,12 +609,12 @@ export default function OrdersScreen({
                       <DeliveryRiderIllustration primary={c.primary} size={74} />
                     </View>
                     <Text style={s.emptyTitle}>
-                      {orders.length === 0 ? 'No orders initiated yet' : 'No matching orders'}
+                      {historyOrders.length === 0 ? 'No completed or cancelled orders yet' : 'No matching orders'}
                     </Text>
                     <Text style={s.stateCopy}>
-                      {orders.length === 0
-                        ? 'Every order you start — whether paid, pending payment, failed, delivered, or cancelled — will appear here.'
-                        : 'Try another filter to inspect the rest of your initiated orders.'}
+                      {historyOrders.length === 0
+                        ? 'Delivered and cancelled orders will appear here.'
+                        : 'Try another filter to inspect your order history.'}
                     </Text>
                   </View>
                 ) : (

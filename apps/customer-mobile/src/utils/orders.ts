@@ -1,7 +1,7 @@
 import type { CustomerOrder } from '@makanza/mobile-core';
 
-export type OrderTab = 'ongoing' | 'completed' | 'cancelled';
-export type HistoryFilter = 'all' | 'ongoing' | 'unpaid' | 'completed' | 'cancelled';
+export type OrderTab = 'cart' | 'ongoing';
+export type HistoryFilter = 'all' | 'completed' | 'cancelled';
 
 /** Paid orders that have not yet been delivered, cancelled, rejected, or refunded. */
 const ONGOING_PAID_STATUSES = new Set([
@@ -56,29 +56,25 @@ export function canCancelCustomerOrder(order: Pick<CustomerOrder, 'status'>): bo
 }
 
 export function filterOrdersByTab(orders: readonly CustomerOrder[], tab: OrderTab): CustomerOrder[] {
+  if (tab === 'cart') return orders.filter(isOrderUnpaidOrFailed);
   if (tab === 'ongoing') return orders.filter(isOrderOngoing);
-  if (tab === 'completed') return orders.filter(isOrderCompleted);
-  return orders.filter(isOrderCancelled);
+  return [];
 }
 
 export function filterHistoryOrders(orders: readonly CustomerOrder[], filter: HistoryFilter): CustomerOrder[] {
-  if (filter === 'all') return [...orders];
-  if (filter === 'ongoing') return orders.filter(isOrderOngoing);
-  if (filter === 'unpaid') return orders.filter(isOrderUnpaidOrFailed);
+  if (filter === 'all') return orders.filter(order=>isOrderCompleted(order)||isOrderCancelled(order));
   if (filter === 'completed') return orders.filter(isOrderCompleted);
   return orders.filter(isOrderCancelled);
 }
 
 export function getOrderTabCounts(orders: readonly CustomerOrder[]): Record<OrderTab, number> {
+  let cart = 0;
   let ongoing = 0;
-  let completed = 0;
-  let cancelled = 0;
   for (const order of orders) {
-    if (isOrderOngoing(order)) ongoing += 1;
-    else if (isOrderCompleted(order)) completed += 1;
-    else if (isOrderCancelled(order)) cancelled += 1;
+    if (isOrderUnpaidOrFailed(order)) cart += 1;
+    else if (isOrderOngoing(order)) ongoing += 1;
   }
-  return { ongoing, completed, cancelled };
+  return { cart, ongoing };
 }
 
 export function getOrderProgressStep(status: string): number {
