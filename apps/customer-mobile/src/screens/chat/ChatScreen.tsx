@@ -18,6 +18,7 @@ type Props={
   riderAvatarUrl?:string|null;
   riderPhone:string|null;
   riderOnline:boolean;
+  vendorId?:string;
   orderContext:string;
   chatClosed:boolean;
   colors:AppColors;
@@ -44,7 +45,7 @@ const mergeMessages=(current:ChatMessage[],incoming:ChatMessage[])=>{
   return [...byId.values()].sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt));
 };
 
-export default function ChatScreen({token,orderId,riderName,riderAvatarUrl,riderPhone,riderOnline,orderContext,chatClosed,colors,onBack}:Props){
+export default function ChatScreen({token,orderId,riderName,riderAvatarUrl,riderPhone,riderOnline,vendorId,orderContext,chatClosed,colors,onBack}:Props){
   const c=customerPalette(colors);
   const s=styles(c);
   const [messages,setMessages]=useState<ChatMessage[]>([]);
@@ -59,7 +60,7 @@ export default function ChatScreen({token,orderId,riderName,riderAvatarUrl,rider
     setLoadError('');
     setConnectionError('');
     try{
-      const rows=await fetchMessages(orderId,token);
+      const rows=await fetchMessages(orderId,token,vendorId);
       setMessages(current=>mergeMessages(current,rows));
       setConnectionError('');
     }catch(error){
@@ -68,7 +69,7 @@ export default function ChatScreen({token,orderId,riderName,riderAvatarUrl,rider
     }finally{
       setLoading(false);
     }
-  },[orderId,token]);
+  },[orderId,token,vendorId]);
 
   useEffect(()=>{
     let active=true;
@@ -78,10 +79,8 @@ export default function ChatScreen({token,orderId,riderName,riderAvatarUrl,rider
     setConnectionError('');
     const unsubscribe=subscribeToMessages(orderId,token,rows=>{
       if(active){setMessages(current=>mergeMessages(current,rows));setConnectionError('');setLoadError('');}
-    },()=>{
-      if(active)setConnectionError('Messages could not be refreshed. Failed messages can be retried.');
-    });
-    void fetchMessages(orderId,token).then(rows=>{
+    },()=>{if(active)setConnectionError('Messages could not be refreshed. Failed messages can be retried.');},vendorId);
+    void fetchMessages(orderId,token,vendorId).then(rows=>{
       if(active){setMessages(current=>mergeMessages(current,rows));setConnectionError('');setLoadError('');}
     }).catch(error=>{
       if(active){setLoadError(error instanceof Error?error.message:'Could not load messages.');setConnectionError('Message history could not be reached.');}
@@ -89,11 +88,11 @@ export default function ChatScreen({token,orderId,riderName,riderAvatarUrl,rider
       if(active)setLoading(false);
     });
     return()=>{active=false;unsubscribe();};
-  },[orderId,token]);
+  },[orderId,token,vendorId]);
 
   const deliver=async(message:ChatMessage)=>{
     try{
-      const sent=await sendMessage(orderId,token,message.text,message.clientMessageId);
+      const sent=await sendMessage(orderId,token,message.text,message.clientMessageId,vendorId);
       setMessages(current=>mergeMessages(current,[sent]));
       setConnectionError('');
     }catch(error){
@@ -133,7 +132,7 @@ export default function ChatScreen({token,orderId,riderName,riderAvatarUrl,rider
 
   return <KeyboardAvoidingView style={s.flex} behavior={Platform.OS==='ios'?'padding':'height'}>
     <View style={s.screen}>
-      <ChatHeader riderName={riderName} riderAvatarUrl={riderAvatarUrl} riderOnline={riderOnline} riderPhone={riderPhone} orderContext={orderContext} colors={colors} onBack={onBack} onCall={callRider}/>
+      <ChatHeader riderName={riderName} riderAvatarUrl={riderAvatarUrl} riderOnline={riderOnline} riderPhone={riderPhone} peerLabel={vendorId?'Store':undefined} orderContext={orderContext} colors={colors} onBack={onBack} onCall={callRider}/>
       {!!connectionError&&<View accessibilityRole="alert" style={s.offlineBanner}><Ionicons name="cloud-offline-outline" size={17} color={c.danger}/><Text style={s.offlineText}>Connection issue. Failed messages can be retried.</Text></View>}
       <ScrollView
         ref={scrollRef}
@@ -147,7 +146,7 @@ export default function ChatScreen({token,orderId,riderName,riderAvatarUrl,rider
           :loadError
             ?<View style={s.state}><Text style={s.stateTitle}>Messages unavailable</Text><Text style={s.stateCopy}>{loadError}</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry loading messages" onPress={()=>void load()} style={s.retryLoad}><Text style={s.retryText}>Try again</Text></Pressable></View>
             :messages.length===0
-              ?<View style={s.state}><View style={s.emptyIcon}><Ionicons name="chatbubble-ellipses-outline" size={24} color={c.primary}/></View><Text style={s.stateTitle}>Say hi to your rider</Text><Text style={s.stateCopy}>Share a quick update about your delivery.</Text></View>
+              ?<View style={s.state}><View style={s.emptyIcon}><Ionicons name="chatbubble-ellipses-outline" size={24} color={c.primary}/></View><Text style={s.stateTitle}>{vendorId?'Ask the store a question':'Say hi to your rider'}</Text><Text style={s.stateCopy}>{vendorId?'Ask about items before placing your order.':'Share a quick update about your delivery.'}</Text></View>
               :messages.map((message,index)=>{
                 const previous=messages[index-1];
                 const next=messages[index+1];

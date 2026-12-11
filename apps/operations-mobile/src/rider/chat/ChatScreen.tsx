@@ -12,6 +12,9 @@ type Props={
   orderId:string;
   customerName:string;
   customerPhone:string|null;
+  peer?:'customer'|'vendor';
+  viewerRole?:'rider'|'vendor';
+  directCustomerId?:string;
   orderContext:string;
   chatClosed:boolean;
   colors:AppColors;
@@ -35,7 +38,7 @@ const mergeMessages=(current:ChatMessage[],incoming:ChatMessage[])=>{
   return [...byId.values()].sort((a,b)=>Date.parse(a.createdAt)-Date.parse(b.createdAt));
 };
 
-export default function ChatScreen({token,orderId,customerName,customerPhone,orderContext,chatClosed,colors,onBack}:Props){
+export default function ChatScreen({token,orderId,customerName,customerPhone,peer='customer',viewerRole='rider',directCustomerId,orderContext,chatClosed,colors,onBack}:Props){
   const [messages,setMessages]=useState<ChatMessage[]>([]);
   const [draft,setDraft]=useState('');
   const [loading,setLoading]=useState(true);
@@ -46,14 +49,14 @@ export default function ChatScreen({token,orderId,customerName,customerPhone,ord
     setLoading(true);
     setLoadError('');
     try{
-      const rows=await fetchMessages(orderId,token);
+      const rows=await fetchMessages(orderId,token,peer,directCustomerId);
       setMessages(current=>mergeMessages(current,rows));
       setConnectionError('');
     }catch(error){
       setLoadError(error instanceof Error?error.message:'Could not load messages.');
       setConnectionError('Messages could not be reached. Failed messages can be retried.');
     }finally{setLoading(false);}
-  },[orderId,token]);
+  },[orderId,token,peer,directCustomerId]);
 
   useEffect(()=>{
     let active=true;
@@ -63,16 +66,14 @@ export default function ChatScreen({token,orderId,customerName,customerPhone,ord
     setConnectionError('');
     const unsubscribe=subscribeToMessages(orderId,token,rows=>{
       if(active){setMessages(current=>mergeMessages(current,rows));setConnectionError('');setLoadError('');}
-    },()=>{
-      if(active)setConnectionError('Messages could not be refreshed. Failed messages can be retried.');
-    });
-    void fetchMessages(orderId,token).then(rows=>{
+    },()=>{if(active)setConnectionError('Messages could not be refreshed. Failed messages can be retried.');},peer,directCustomerId);
+    void fetchMessages(orderId,token,peer,directCustomerId).then(rows=>{
       if(active){setMessages(current=>mergeMessages(current,rows));setConnectionError('');setLoadError('');}
     }).catch(error=>{
       if(active){setLoadError(error instanceof Error?error.message:'Could not load messages.');setConnectionError('Messages could not be reached. Failed messages can be retried.');}
     }).finally(()=>{if(active)setLoading(false);});
     return()=>{active=false;unsubscribe();};
-  },[orderId,token]);
+  },[orderId,token,peer,directCustomerId]);
 
   useEffect(()=>{
     const subscription=BackHandler.addEventListener('hardwareBackPress',()=>{onBack();return true;});
@@ -81,7 +82,7 @@ export default function ChatScreen({token,orderId,customerName,customerPhone,ord
 
   const deliver=async(message:ChatMessage)=>{
     try{
-      const sent=await sendMessage(orderId,token,message.text,message.clientMessageId);
+      const sent=await sendMessage(orderId,token,message.text,message.clientMessageId,peer,directCustomerId);
       setMessages(current=>mergeMessages(current,[sent]));
       setConnectionError('');
     }catch(error){
@@ -92,12 +93,12 @@ export default function ChatScreen({token,orderId,customerName,customerPhone,ord
   const submit=()=>{
     const text=draft.trim();
     if(!text||chatClosed||loading)return;
-    const id=`rider-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
+    const id=`${viewerRole}-${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
     const message:ChatMessage={
       id:`local-${id}`,
       clientMessageId:id,
       orderId,
-      sender:'rider',
+      sender:viewerRole,
       text,
       createdAt:new Date().toISOString(),
       status:'sending',
@@ -137,16 +138,16 @@ export default function ChatScreen({token,orderId,customerName,customerPhone,ord
           :loadError
             ?<View style={s.state}><Text style={s.stateTitle}>Messages unavailable</Text><Text style={s.stateCopy}>{loadError}</Text><Pressable accessibilityRole="button" accessibilityLabel="Retry loading messages" onPress={()=>void refresh()} style={s.retry}><Text style={s.retryText}>Try again</Text></Pressable></View>
             :messages.length===0
-              ?<View style={s.state}><View style={s.emptyIcon}><Ionicons name="chatbubble-ellipses-outline" size={24} color={c.green}/></View><Text style={s.stateTitle}>Start the conversation</Text><Text style={s.stateCopy}>Send your customer an update about the delivery.</Text></View>
+              ?<View style={s.state}><View style={s.emptyIcon}><Ionicons name="chatbubble-ellipses-outline" size={24} color={c.green}/></View><Text style={s.stateTitle}>Start the conversation</Text><Text style={s.stateCopy}>Send {viewerRole==='vendor'?'the customer':peer==='vendor'?'the vendor':'your customer'} an update about the delivery.</Text></View>
               :messages.map((message,index)=>{
                 const previous=messages[index-1];
                 const next=messages[index+1];
                 const newDate=!previous||dateKey(previous.createdAt)!==dateKey(message.createdAt);
                 const groupEnds=!next||next.sender!==message.sender||dateKey(next.createdAt)!==dateKey(message.createdAt)||Date.parse(next.createdAt)-Date.parse(message.createdAt)>300_000;
-                const mine=message.sender==='rider';
+                const mine=message.sender===viewerRole;
                 return <View key={messageKey(message)}>
                   {newDate&&<View style={s.dateSeparator}><Text style={s.dateText}>{dateLabel(message.createdAt)}</Text></View>}
-                  <View style={[s.messageRow,mine?s.mineRow:s.customerRow]}>
+                <View style={[s.messageRow,mine?s.mineRow:s.customerRow]}>
                     <View style={[s.bubble,mine?s.mineBubble:s.customerBubble]}><Text style={[s.messageText,mine?s.mineText:s.customerText]}>{message.text}</Text></View>
                     <View style={[s.meta,mine?s.mineMeta:s.customerMeta]}>
                       {groupEnds&&<Text style={s.timestamp}>{new Date(message.createdAt).toLocaleTimeString('en-NG',{hour:'numeric',minute:'2-digit'})}</Text>}
@@ -163,7 +164,7 @@ export default function ChatScreen({token,orderId,customerName,customerPhone,ord
       {chatClosed
         ?<View style={s.closed}><Text style={s.closedText}>Chat closed for this delivery.</Text></View>
         :<View style={s.inputBar}>
-          <TextInput accessibilityLabel="Message to customer" accessibilityHint="Enter a message, up to four lines" value={draft} onChangeText={setDraft} editable={!loading} placeholder="Type a message" placeholderTextColor={c.muted} multiline numberOfLines={4} maxLength={2000} textAlignVertical="center" style={s.input}/>
+          <TextInput accessibilityLabel={`Message to ${peer}`} accessibilityHint="Enter a message, up to four lines" value={draft} onChangeText={setDraft} editable={!loading} placeholder="Type a message" placeholderTextColor={c.muted} multiline numberOfLines={4} maxLength={2000} textAlignVertical="center" style={s.input}/>
           <Pressable accessibilityRole="button" accessibilityLabel="Send message" accessibilityState={{disabled:!draft.trim()||loading}} disabled={!draft.trim()||loading} onPress={submit} style={[s.send,!!draft.trim()&&!loading?s.sendActive:s.sendDisabled]}>
             <Ionicons name="send" size={19} color={!!draft.trim()&&!loading?c.paper:c.muted}/>
           </Pressable>

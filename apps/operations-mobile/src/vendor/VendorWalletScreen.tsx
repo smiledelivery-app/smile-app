@@ -1,6 +1,6 @@
-import { AppText as Text } from '@makanza/mobile-ui';
+import { AppText as Text, AppTextInput as TextInput } from '@makanza/mobile-ui';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '../components/AppIcon';
 import FormField from '../components/FormField';

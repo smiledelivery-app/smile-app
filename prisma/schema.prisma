@@ -56,6 +56,11 @@ enum DeliveryStatus {
 enum ChatSender {
   CUSTOMER
   RIDER
+  VENDOR
+}
+enum ChatChannel {
+  CUSTOMER_RIDER
+  VENDOR_RIDER
 }
 enum RiderOfferStatus {
   PENDING
@@ -110,6 +115,8 @@ model User {
   paymentSettingsUpdates PaymentSettings[]
   pendingPhoneLogin PendingPhoneLogin?
   chatMessages DeliveryChatMessage[]
+  vendorChatsAsCustomer VendorChatMessage[] @relation("VendorChatCustomer")
+  vendorChatsSent VendorChatMessage[] @relation("VendorChatSender")
   orderReviews OrderReview[]
 }
 
@@ -176,6 +183,7 @@ model Notification {
   type      String
   role      Role?
   orderId   String?
+  chatPartnerId String?
   eventKey  String?  @unique
   readAt    DateTime?
   createdAt DateTime @default(now())
@@ -224,6 +232,7 @@ model Vendor {
   products Product[]
   orders Order[]
   reviews OrderReview[]
+  chatMessages VendorChatMessage[]
   operatingHours VendorOperatingHour[]
   @@index([status,isOpen])
   @@index([geocodedAt])
@@ -505,6 +514,7 @@ model DeliveryChatMessage {
   deliveryId String
   senderId String
   sender ChatSender
+  channel ChatChannel @default(CUSTOMER_RIDER)
   clientMessageId String
   text String @db.VarChar(2000)
   createdAt DateTime @default(now())
@@ -512,6 +522,22 @@ model DeliveryChatMessage {
   senderUser User @relation(fields:[senderId], references:[id], onDelete:Cascade)
   @@unique([deliveryId,senderId,clientMessageId])
   @@index([deliveryId,createdAt,id])
+}
+
+model VendorChatMessage {
+  id String @id @default(cuid())
+  vendorId String
+  customerId String
+  senderId String
+  sender ChatSender
+  clientMessageId String
+  text String @db.VarChar(2000)
+  createdAt DateTime @default(now())
+  vendor Vendor @relation(fields:[vendorId], references:[id], onDelete:Cascade)
+  customer User @relation("VendorChatCustomer", fields:[customerId], references:[id], onDelete:Cascade)
+  senderUser User @relation("VendorChatSender", fields:[senderId], references:[id], onDelete:Cascade)
+  @@unique([vendorId,customerId,senderId,clientMessageId])
+  @@index([vendorId,customerId,createdAt,id])
 }
 
 model RiderOffer {

@@ -7,6 +7,7 @@ export type NotificationInput = {
   body: string;
   type: string;
   orderId?: string;
+  chatPartnerId?: string;
   eventKey?: string;
 };
 
@@ -17,10 +18,10 @@ type PushPayload = {
   sound: 'default' | 'rider_offer.wav';
   channelId: 'default' | 'rider-offers-v2' | 'vendor-orders-v2';
   priority: 'default' | 'high';
-  data: { notificationId: string; type: string; role: Role; orderId?: string };
+  data: { notificationId: string; type: string; role: Role; orderId?: string; chatPartnerId?:string };
 };
 
-type PushNotification = { id: string; userId: string; role:Role; title: string; body: string; type: string; orderId: string | null };
+type PushNotification = { id: string; userId: string; role:Role; title: string; body: string; type: string; orderId: string | null; chatPartnerId?:string|null };
 type PushDevice = { id: string; userId: string; role:Role|null; token: string };
 
 export function notificationCopy(status: string, orderId: string, vendorName: string, displayNumber?: number|null) {
@@ -51,6 +52,7 @@ export function expoPushPayload(notification: {
   body: string;
   type: string;
   orderId: string | null;
+    chatPartnerId?:string|null;
 }, token: string): PushPayload {
   const isRiderOffer=notification.type==='RIDER_OFFER';
   const isVendorOrder=notification.role==='VENDOR'&&notification.type==='ORDER_CONFIRMED';
@@ -67,6 +69,7 @@ export function expoPushPayload(notification: {
       type: notification.type,
       role:notification.role,
       ...(notification.orderId ? { orderId: notification.orderId } : {}),
+      ...(notification.chatPartnerId ? { chatPartnerId: notification.chatPartnerId } : {}),
     },
   };
 }
@@ -137,12 +140,12 @@ export async function dispatchPushNotifications(
 }
 
 export async function createNotifications(prisma: PrismaClient, inputs: NotificationInput[], options: { dispatchPush?: boolean } = {}) {
-  const created: Array<{ id: string; userId: string; role:Role; title: string; body: string; type: string; orderId: string | null }> = [];
+  const created: Array<{ id: string; userId: string; role:Role; title: string; body: string; type: string; orderId: string | null; chatPartnerId:string|null }> = [];
   for (const input of inputs) {
     try {
       const notification = await prisma.notification.create({
         data: input,
-        select: { id: true, userId: true, role:true, title: true, body: true, type: true, orderId: true },
+        select: { id: true, userId: true, role:true, title: true, body: true, type: true, orderId: true, chatPartnerId:true },
       });
       created.push({...notification,role:input.role});
     } catch (error) {

@@ -1,23 +1,22 @@
 import { AppText as Text, CancellationReasonModal, type CancellationReason } from '@makanza/mobile-ui';
 import { useState } from 'react';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { formatOrderNumber, type VendorOrder } from '@makanza/mobile-core';
 import FormField from '../components/FormField';
 import { Ionicons } from '../components/AppIcon';
 import type { AppColors } from '../theme/colors';
 import { vendorRadius, vendorSpace } from '../theme/vendor';
 import { getVendorOrderProgressStep } from '../utils/vendor-orders';
-import { VendorDeliveryRouteMap } from '../rider/DeliveryMap';
 
 type Props = {
   order: VendorOrder;
-  token: string;
   busy: boolean;
   colors: AppColors;
   onAction: (id: string, status: string, reason?: string) => void;
   onVerifyPickup: (id: string, code: string) => void;
   onCancel: (id: string, reason: CancellationReason, details: string) => void;
+  onMessageRider?: (order: VendorOrder) => void;
 };
 
 type RejectionReason = 'NOT_AVAILABLE' | 'OUT_OF_STOCK';
@@ -30,11 +29,12 @@ const REJECTION_OPTIONS: ReadonlyArray<{ id: RejectionReason; title: string; det
   { id: 'NOT_AVAILABLE', title: 'Item not available', detail: 'Your kitchen cannot fulfil this order at the moment.' },
 ];
 
-export default function OrderCard({ order, token, busy, colors, onAction, onVerifyPickup, onCancel }: Props) {
+export default function OrderCard({ order, busy, colors, onAction, onVerifyPickup, onCancel, onMessageRider }: Props) {
   const insets = useSafeAreaInsets();
   const [pickupCode, setPickupCode] = useState('');
   const [cancelOpen, setCancelOpen] = useState(false);
   const [rejectOpen, setRejectOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState<RejectionReason>('OUT_OF_STOCK');
 
   const s = styles(colors, insets.bottom);
@@ -63,6 +63,24 @@ export default function OrderCard({ order, token, busy, colors, onAction, onVeri
   const itemCount = order.items.reduce((count, line) => count + line.quantity, 0);
 
   return (
+    <>
+      <Pressable accessibilityRole="button" accessibilityLabel={`View order ${formatOrderNumber(order.displayNumber, order.id)}`} onPress={() => setDetailsOpen(true)} style={s.compactCard}>
+        <View style={s.compactIdentity}>
+          <Text numberOfLines={1} style={s.compactOrder}>{formatOrderNumber(order.displayNumber, order.id)}</Text>
+          <Text numberOfLines={1} style={s.compactSummary}>{itemCount} {itemCount === 1 ? 'item' : 'items'} · ₦{((order.subtotalMinor ?? order.totalMinor) / 100).toLocaleString('en-NG')}</Text>
+        </View>
+        <View style={s.compactRight}>
+          <View style={[s.statusBadge, { backgroundColor: status.background }]}><Text style={[s.status, { color: status.color }]}>{status.label}</Text></View>
+          <Ionicons name="chevron-forward" size={16} color={colors.muted}/>
+        </View>
+      </Pressable>
+      <Modal visible={detailsOpen} animationType="slide" onRequestClose={() => setDetailsOpen(false)}>
+        <SafeAreaView style={s.detailSafe}>
+          <View style={s.detailHeader}>
+            <Text style={s.detailHeaderTitle}>Order details</Text>
+            <Pressable accessibilityRole="button" accessibilityLabel="Close order details" onPress={() => setDetailsOpen(false)} style={s.modalClose}><Ionicons name="close" size={19} color={colors.ink}/></Pressable>
+          </View>
+          <ScrollView contentContainerStyle={s.detailContent}>
     <View style={s.card}>
       <View style={s.header}>
         <View style={s.headerLeft}>
@@ -172,10 +190,7 @@ export default function OrderCard({ order, token, busy, colors, onAction, onVeri
       )}
 
       {order.delivery?.riderPublicId&&<Text selectable style={s.pickupCopy}>Rider ID · {order.delivery.riderPublicId}</Text>}
-
-      {order.delivery && ['ASSIGNED', 'PICKED_UP'].includes(order.delivery.status) && (
-        <VendorDeliveryRouteMap orderId={order.id} status={order.delivery.status} token={token} colors={colors} />
-      )}
+      {order.delivery&&['ASSIGNED','PICKED_UP'].includes(order.delivery.status)&&onMessageRider&&<Pressable accessibilityRole="button" onPress={()=>onMessageRider(order)} style={s.messageRiderButton}><Ionicons name="chatbubble-ellipses-outline" size={16} color={colors.green}/><Text style={s.messageRiderText}>Message rider</Text></Pressable>}
 
       {next && (
         <View style={s.actions}>
@@ -276,6 +291,10 @@ export default function OrderCard({ order, token, busy, colors, onAction, onVeri
         }}
       />
     </View>
+          </ScrollView>
+        </SafeAreaView>
+      </Modal>
+    </>
   );
 }
 
@@ -329,6 +348,28 @@ function statusStyle(status: string, colors: AppColors): StatusStyle {
 
 const styles = (c: AppColors, bottomInset: number) =>
   StyleSheet.create({
+    compactCard: {
+      minHeight: 58,
+      marginTop: vendorSpace.xs,
+      paddingHorizontal: 12,
+      paddingVertical: 9,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      gap: 10,
+      borderWidth: 1,
+      borderColor: c.line,
+      borderRadius: vendorRadius.md,
+      backgroundColor: c.card,
+    },
+    compactIdentity: { flex: 1, minWidth: 0, gap: 3 },
+    compactOrder: { fontSize: 12, fontWeight: '900', color: c.ink },
+    compactSummary: { fontSize: 10, color: c.muted },
+    compactRight: { flexDirection: 'row', alignItems: 'center', gap: 7 },
+    detailSafe: { flex: 1, backgroundColor: c.paper },
+    detailHeader: { minHeight: 56, paddingHorizontal: vendorSpace.md, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', borderBottomWidth: 1, borderBottomColor: c.line },
+    detailHeaderTitle: { fontSize: 17, fontWeight: '900', color: c.ink },
+    detailContent: { paddingHorizontal: vendorSpace.md, paddingTop: vendorSpace.sm, paddingBottom: Math.max(bottomInset + vendorSpace.lg, vendorSpace.xl) },
     card: {
       padding: vendorSpace.md,
       marginTop: vendorSpace.sm,
@@ -377,6 +418,7 @@ const styles = (c: AppColors, bottomInset: number) =>
     total: { fontSize: 15, fontWeight: '900', color: c.green },
     pickupPanel: {
       padding: 12,
+      gap: 10,
       borderWidth: 1,
       borderColor: c.line,
       borderRadius: vendorRadius.md,
@@ -395,6 +437,8 @@ const styles = (c: AppColors, bottomInset: number) =>
     pickupCopy: { fontSize: 10, lineHeight: 15, color: c.muted, marginTop: 6 },
     verified: { flexDirection: 'row', alignItems: 'center', gap: 7, padding: 10, borderRadius: vendorRadius.sm, backgroundColor: c.mint },
     verifiedText: { flex: 1, fontSize: 10, fontWeight: '700', color: c.green },
+    messageRiderButton: { minHeight: 42, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 7, borderWidth: 1, borderColor: c.line, borderRadius: vendorRadius.sm, backgroundColor: c.mint },
+    messageRiderText: { fontSize: 11, fontWeight: '900', color: c.green },
     actions: { flexDirection: 'row', gap: 8 },
     primaryButton: {
       flex: 1,

@@ -1,5 +1,5 @@
 import { forwardRef, useEffect, useState } from 'react';
-import { Modal, Pressable, ScrollView, Text as NativeText, TextInput as NativeTextInput, StyleSheet, View, type TextInputProps, type TextProps } from 'react-native';
+import { Modal, Pressable, ScrollView, Text as NativeText, TextInput as NativeTextInput, StyleSheet, View, type TextInputProps, type TextProps, type TextStyle } from 'react-native';
 import { useFonts as useExpoFonts } from 'expo-font';
 import {
   IBMPlexSans_400Regular,
@@ -56,12 +56,24 @@ export function useRafiqFonts(): { fontsLoaded: boolean; fontError: Error | null
 
 type AppTextProps = TextProps & { family?: FontFamily };
 
+const APP_TYPE_SCALE = 0.9;
+const MIN_TEXT_SIZE = 9;
+function scaledTypography(style:TextStyle|undefined,defaultSize=14):TextStyle{
+  const fontSize=typeof style?.fontSize==='number'?style.fontSize:defaultSize;
+  return{
+    ...style,
+    fontSize:Math.max(MIN_TEXT_SIZE,fontSize*APP_TYPE_SCALE),
+    ...(typeof style?.lineHeight==='number'?{lineHeight:style.lineHeight*0.94}:{}),
+    ...(typeof style?.letterSpacing==='number'?{letterSpacing:style.letterSpacing*APP_TYPE_SCALE}:{}),
+  };
+}
+
 export const AppText = forwardRef<NativeText, AppTextProps>(({ family, style, ...props }, ref) => {
   const textStyle = StyleSheet.flatten(style);
   const fontFamily = family ?? (Number(textStyle?.fontSize) >= 24 ? 'display' : 'sans');
   const fontWeight = textStyle?.fontWeight ?? '400';
   const requestedFont = fontKey(fontFamily, fontWeight);
-  const normalizedStyle = textStyle ? { ...textStyle, fontWeight: undefined } : undefined;
+  const normalizedStyle = { ...scaledTypography(textStyle), fontWeight: undefined };
   return <NativeText {...props} ref={ref} style={[normalizedStyle, { fontFamily: requestedFont }]}/>;
 });
 
@@ -73,7 +85,7 @@ export const AppTextInput = forwardRef<NativeTextInput, AppTextInputProps>(({ fa
   const textStyle = StyleSheet.flatten(style);
   const fontWeight = textStyle?.fontWeight ?? '400';
   const requestedFont = fontKey(family as FontFamily, fontWeight);
-  const normalizedStyle = textStyle ? { ...textStyle, fontWeight: undefined } : undefined;
+  const normalizedStyle = { ...scaledTypography(textStyle), fontWeight: undefined };
   return <NativeTextInput {...props} ref={ref} style={[normalizedStyle, { fontFamily: requestedFont }]}/>;
 });
 

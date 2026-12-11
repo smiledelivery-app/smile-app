@@ -2,6 +2,43 @@ export type RiderCandidate={id:string;latitude:number;longitude:number;serviceAr
 export type NearbyRider=RiderCandidate&{pickupDistanceKm:number};
 
 export const MAX_PENDING_RIDER_OFFERS=7;
+export const MAX_ACTIVE_RIDER_DELIVERIES=5;
+export const MAX_ROUTE_DEVIATION_KM=3;
+
+export type RoutePoint={latitude:number;longitude:number};
+
+function nearestRouteProgress(point:RoutePoint,path:readonly RoutePoint[]):{distanceKm:number;progressKm:number}|null{
+  if(path.length<2)return null;
+  let best:{distanceKm:number;progressKm:number}|null=null;
+  let progressBefore=0;
+  for(let index=0;index<path.length-1;index++){
+    const start=path[index],end=path[index+1];
+    const meanLat=(start.latitude+end.latitude+point.latitude)/3*Math.PI/180;
+    const scaleX=111.32*Math.cos(meanLat),scaleY=111.32;
+    const dx=(end.longitude-start.longitude)*scaleX,dy=(end.latitude-start.latitude)*scaleY;
+    const px=(point.longitude-start.longitude)*scaleX,py=(point.latitude-start.latitude)*scaleY;
+    const lengthSquared=dx*dx+dy*dy;
+    const fraction=lengthSquared===0?0:Math.max(0,Math.min(1,(px*dx+py*dy)/lengthSquared));
+    const projected={latitude:start.latitude+(end.latitude-start.latitude)*fraction,longitude:start.longitude+(end.longitude-start.longitude)*fraction};
+    const distanceKm=distanceKmBetween(point,projected);
+    const segmentLength=distanceKmBetween(start,end);
+    const result={distanceKm,progressKm:progressBefore+segmentLength*fraction};
+    if(!best||result.distanceKm<best.distanceKm)best=result;
+    progressBefore+=segmentLength;
+  }
+  return best;
+}
+
+const distanceKmBetween=(a:RoutePoint,b:RoutePoint)=>distanceKm(a.latitude,a.longitude,b.latitude,b.longitude);
+
+export function isAlongSameRoute(paths:readonly (readonly RoutePoint[])[],pickup:RoutePoint|null,dropoff:RoutePoint|null,maxDeviationKm=MAX_ROUTE_DEVIATION_KM):boolean{
+  if(!pickup||!dropoff||!paths.length||!Number.isFinite(maxDeviationKm)||maxDeviationKm<0)return false;
+  return paths.every(path=>{
+    const pickupProgress=nearestRouteProgress(pickup,path);
+    const dropoffProgress=nearestRouteProgress(dropoff,path);
+    return Boolean(pickupProgress&&dropoffProgress&&pickupProgress.distanceKm<=maxDeviationKm&&dropoffProgress.distanceKm<=maxDeviationKm&&dropoffProgress.progressKm>pickupProgress.progressKm);
+  });
+}
 
 export function ridersWithOfferCapacity<T extends {id:string}>(riders:readonly T[],pendingCounts:ReadonlyMap<string,number>):T[] {
   return riders.filter(rider=>(pendingCounts.get(rider.id)??0)<MAX_PENDING_RIDER_OFFERS);

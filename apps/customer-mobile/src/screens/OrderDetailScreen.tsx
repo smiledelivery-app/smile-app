@@ -1,4 +1,4 @@
-import { AppText as Text } from '@makanza/mobile-ui';
+import { AppText as Text, AppTextInput as TextInput } from '@makanza/mobile-ui';
 import { useEffect, useState } from 'react';
 import {
   Image,
@@ -6,7 +6,6 @@ import {
   Pressable,
   ScrollView,
   StyleSheet,
-  TextInput,
   View,
   type ImageStyle,
   type StyleProp,

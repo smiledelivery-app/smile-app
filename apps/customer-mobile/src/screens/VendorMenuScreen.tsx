@@ -28,6 +28,7 @@ type Props={
   onAdd:(product:Product,addons:Choice[],quantity?:number)=>void;
   onToggleVendorFavorite:()=>void;
   onToggleProductFavorite:(product:Product)=>void;
+  onMessageVendor?:()=>void;
 };
 const money=(minor:number)=>`₦${(minor/100).toLocaleString('en-NG')}`;
 
@@ -89,7 +90,8 @@ export default function VendorMenuScreen({
   onRetry,
   onAdd,
   onToggleVendorFavorite,
-  onToggleProductFavorite
+  onToggleProductFavorite,
+  onMessageVendor,
 }:Props){
   const [selected,setSelected]=useState<Product|null>(null);
   const [choices,setChoices]=useState<Record<string,number>>({});
@@ -139,6 +141,7 @@ export default function VendorMenuScreen({
         </View>
 
         {!!vendor.description?.trim()&&<Text style={s.vendorDescription}>{vendor.description.trim()}</Text>}
+        {onMessageVendor&&<Pressable accessibilityRole="button" onPress={onMessageVendor} style={{minHeight:42,marginTop:12,flexDirection:'row',alignItems:'center',justifyContent:'center',gap:8,borderWidth:1,borderColor:p.border,borderRadius:customerRadius.md,backgroundColor:p.surface}}><Ionicons name="chatbubble-ellipses-outline" size={17} color={p.primary}/><Text style={{fontSize:12,fontWeight:'800',color:p.primary}}>Ask the store a question</Text></Pressable>}
 
         <View style={s.tabs}>
           {(['Menu','Reviews','Info'] as const).map(tab=><Pressable key={tab} accessibilityRole="tab" accessibilityState={{selected:activeTab===tab}} onPress={()=>setActiveTab(tab)} style={s.tab}>

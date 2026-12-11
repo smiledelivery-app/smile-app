@@ -10,13 +10,14 @@ type Props={
   riderAvatarUrl?:string|null;
   riderOnline:boolean;
   riderPhone:string|null;
+  peerLabel?:string;
   orderContext:string;
   colors:AppColors;
   onBack:()=>void;
   onCall:()=>void;
 };
 
-export default function ChatHeader({riderName,riderAvatarUrl,riderOnline,riderPhone,orderContext,colors,onBack,onCall}:Props){
+export default function ChatHeader({riderName,riderAvatarUrl,riderOnline,riderPhone,peerLabel,orderContext,colors,onBack,onCall}:Props){
   const c=customerPalette(colors);
   const s=styles(c,colors);
   const [avatarFailed,setAvatarFailed]=useState(false);
@@ -29,11 +30,11 @@ export default function ChatHeader({riderName,riderAvatarUrl,riderOnline,riderPh
       {riderAvatarUrl&&!avatarFailed
         ?<Image source={{uri:riderAvatarUrl}} style={s.avatarImage} onError={()=>setAvatarFailed(true)} accessibilityLabel={`${riderName} profile photo`}/>
         :<Text style={s.initials}>{initials}</Text>}
-      <View style={[s.statusDot,riderOnline?s.online:s.offline]}/>
+      {!peerLabel&&<View style={[s.statusDot,riderOnline?s.online:s.offline]}/>}
     </View>
     <View style={s.copy}>
       <Text numberOfLines={1} style={s.name}>{riderName}</Text>
-      <Text style={s.status}>{riderOnline?'Online':'Offline'}</Text>
+      <Text style={s.status}>{peerLabel??(riderOnline?'Online':'Offline')}</Text>
       <Text numberOfLines={1} style={s.order}>{orderContext}</Text>
     </View>
     <Pressable accessibilityRole="button" accessibilityLabel={`Call ${riderName}`} accessibilityState={{disabled:!riderPhone}} disabled={!riderPhone} onPress={onCall} style={[s.call,!riderPhone&&s.disabled]}>
