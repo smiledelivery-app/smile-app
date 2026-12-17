@@ -1,8 +1,8 @@
 import { AppText as Text, CancellationReasonModal, type CancellationReason } from '@makanza/mobile-ui';
 import { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { Image, Modal, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { formatOrderNumber, type VendorOrder } from '@makanza/mobile-core';
+import { formatOrderNumber, type Product, type VendorOrder } from '@makanza/mobile-core';
 import FormField from '../components/FormField';
 import { Ionicons } from '../components/AppIcon';
 import type { AppColors } from '../theme/colors';
@@ -11,6 +11,7 @@ import { getVendorOrderProgressStep } from '../utils/vendor-orders';
 
 type Props = {
   order: VendorOrder;
+  products?: Product[];
   busy: boolean;
   colors: AppColors;
   onAction: (id: string, status: string, reason?: string) => void;
@@ -29,7 +30,7 @@ const REJECTION_OPTIONS: ReadonlyArray<{ id: RejectionReason; title: string; det
   { id: 'NOT_AVAILABLE', title: 'Item not available', detail: 'Your kitchen cannot fulfil this order at the moment.' },
 ];
 
-export default function OrderCard({ order, busy, colors, onAction, onVerifyPickup, onCancel, onMessageRider }: Props) {
+export default function OrderCard({ order, products = [], busy, colors, onAction, onVerifyPickup, onCancel, onMessageRider }: Props) {
   const insets = useSafeAreaInsets();
   const [pickupCode, setPickupCode] = useState('');
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -61,12 +62,23 @@ export default function OrderCard({ order, busy, colors, onAction, onVerifyPicku
     )
     .join(' · ');
   const itemCount = order.items.reduce((count, line) => count + line.quantity, 0);
+  const leadItem = order.items.find(line =>
+    line.imageUrl?.trim() || line.product?.imageUrl?.trim() || products.some(product => product.id === line.productId && product.imageUrl?.trim()),
+  ) ?? order.items[0];
+  const leadItemImage = leadItem?.imageUrl?.trim()
+    || leadItem?.product?.imageUrl?.trim()
+    || products.find(product => product.id === leadItem?.productId)?.imageUrl?.trim()
+    || null;
 
   return (
     <>
       <Pressable accessibilityRole="button" accessibilityLabel={`View order ${formatOrderNumber(order.displayNumber, order.id)}`} onPress={() => setDetailsOpen(true)} style={s.compactCard}>
+        {leadItemImage
+          ? <Image source={{ uri: leadItemImage }} resizeMode="cover" style={s.compactImage}/>
+          : <View style={s.compactImageFallback}><Ionicons name="restaurant-outline" size={19} color={colors.green}/></View>}
         <View style={s.compactIdentity}>
           <Text numberOfLines={1} style={s.compactOrder}>{formatOrderNumber(order.displayNumber, order.id)}</Text>
+          <Text numberOfLines={1} style={s.compactItem}>{leadItem ? `${leadItem.quantity} × ${leadItem.nameSnapshot}` : `${itemCount} ${itemCount === 1 ? 'item' : 'items'}`}{itemCount > (leadItem?.quantity ?? 0) ? ` · +${itemCount - (leadItem?.quantity ?? 0)} more` : ''}</Text>
           <Text numberOfLines={1} style={s.compactSummary}>{itemCount} {itemCount === 1 ? 'item' : 'items'} · ₦{((order.subtotalMinor ?? order.totalMinor) / 100).toLocaleString('en-NG')}</Text>
         </View>
         <View style={s.compactRight}>
@@ -349,21 +361,24 @@ function statusStyle(status: string, colors: AppColors): StatusStyle {
 const styles = (c: AppColors, bottomInset: number) =>
   StyleSheet.create({
     compactCard: {
-      minHeight: 58,
-      marginTop: vendorSpace.xs,
-      paddingHorizontal: 12,
-      paddingVertical: 9,
+      minHeight: 76,
+      paddingHorizontal: 2,
+      paddingVertical: 10,
       flexDirection: 'row',
       alignItems: 'center',
       justifyContent: 'space-between',
-      gap: 10,
-      borderWidth: 1,
+      gap: 9,
+      borderWidth: 0,
+      borderBottomWidth: StyleSheet.hairlineWidth,
       borderColor: c.line,
-      borderRadius: vendorRadius.md,
-      backgroundColor: c.card,
+      borderRadius: 0,
+      backgroundColor: 'transparent',
     },
-    compactIdentity: { flex: 1, minWidth: 0, gap: 3 },
+    compactImage: { width: 52, height: 52, borderRadius: vendorRadius.sm, backgroundColor: c.cream },
+    compactImageFallback: { width: 52, height: 52, alignItems: 'center', justifyContent: 'center', borderRadius: vendorRadius.sm, backgroundColor: c.cream },
+    compactIdentity: { flex: 1, minWidth: 0, gap: 2 },
     compactOrder: { fontSize: 12, fontWeight: '900', color: c.ink },
+    compactItem: { fontSize: 11, fontWeight: '700', color: c.ink },
     compactSummary: { fontSize: 10, color: c.muted },
     compactRight: { flexDirection: 'row', alignItems: 'center', gap: 7 },
     detailSafe: { flex: 1, backgroundColor: c.paper },

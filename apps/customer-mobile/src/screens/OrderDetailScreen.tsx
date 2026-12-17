@@ -240,7 +240,25 @@ export default function OrderDetailScreen({ order, colors, token, demoMode, onBa
           </View>
         </View>
 
-        {showTracking && (
+        {order.status === 'PICKED_UP' ? (
+          <View style={s.pickupDetailsCard}>
+            <Text style={s.sectionEyebrow}>PICKUP ORDER DETAILS</Text>
+            <Text style={s.pickupVendor}>{order.vendor?.name ?? 'Restaurant order'}</Text>
+            <View style={s.pickupItems}>
+              {order.items.map((item, index) => (
+                <View key={item.id} style={[s.pickupItem, index > 0 && s.pickupItemDivider]}>
+                  <Text style={s.pickupQuantity}>{item.quantity}×</Text>
+                  <View style={s.pickupItemCopy}>
+                    <Text style={s.pickupItemName}>{item.nameSnapshot}</Text>
+                    {(item.addons ?? []).map(addon => (
+                      <Text key={addon.id} style={s.pickupAddon}>{addon.quantity > 1 ? `${addon.quantity}× ` : ''}{addon.nameSnapshot}</Text>
+                    ))}
+                  </View>
+                </View>
+              ))}
+            </View>
+          </View>
+        ) : showTracking && (
           <View style={s.mapWrap}>
             <Text style={s.sectionEyebrow}>LIVE DELIVERY</Text>
             <OrderTrackingMap
@@ -488,6 +506,15 @@ const styles = (colors: AppColors) => {
     summaryItems: { fontSize: 9, fontWeight: '700', color: c.muted },
     summaryPrice: { fontSize: 16, fontWeight: '900', color: c.ink, marginTop: 1 },
     mapWrap: { gap: 8 },
+    pickupDetailsCard: { gap: 7, padding: 14, borderRadius: customerRadius.lg, backgroundColor: c.surface, borderWidth: 1, borderColor: c.border },
+    pickupVendor: { fontSize: 15, fontWeight: '900', color: c.ink },
+    pickupItems: { marginTop: 4 },
+    pickupItem: { flexDirection: 'row', alignItems: 'flex-start', gap: 10, paddingVertical: 9 },
+    pickupItemDivider: { borderTopWidth: 1, borderTopColor: c.border },
+    pickupQuantity: { minWidth: 30, fontSize: 12, fontWeight: '900', color: c.primary },
+    pickupItemCopy: { flex: 1, gap: 3 },
+    pickupItemName: { fontSize: 12, fontWeight: '800', color: c.ink },
+    pickupAddon: { fontSize: 10, color: c.muted },
     sectionEyebrow: { fontSize: 9, fontWeight: '900', letterSpacing: 1, color: c.primary, marginTop: 3 },
     card: { padding: 14, borderWidth: 1, borderColor: c.border, borderRadius: customerRadius.lg, backgroundColor: c.surface },
     sectionHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12 },

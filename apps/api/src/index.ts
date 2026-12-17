@@ -1348,12 +1348,12 @@ app.post('/api/v1/rider/deliveries/:deliveryId/complete',requireUser,requireRole
     if(!rider)return res.status(403).json({error:{code:'RIDER_NOT_APPROVED',message:'Rider profile required.'}});
     const delivery=await prisma.delivery.findFirst({where:{id:routeParam(req,'deliveryId'),assignedRiderId:rider.id,status:DeliveryStatus.PICKED_UP}});
     if(!delivery)return res.status(409).json({error:{code:'INVALID_DELIVERY_STATE',message:'This delivery is not assigned to you or has not been picked up.'}});
-    if(delivery.proofAttempts>=5)return res.status(429).json({error:{code:'DELIVERY_PROOF_LOCKED',message:'Too many incorrect codes. Contact support.'}});
+    if(delivery.proofAttempts>=5)return res.status(429).json({error:{code:'DELIVERY_PROOF_LOCKED',message:'The delivery code was entered incorrectly too many times. Verification is locked for this order; contact support to unlock it.'}});
     const expected=Buffer.from(deliveryOtp(delivery.id,rider.id));
     const provided=Buffer.from(input.data.code);
     if(!timingSafeEqual(expected,provided)){
       const attempt=await prisma.delivery.updateMany({where:{id:delivery.id,proofAttempts:{lt:5}},data:{proofAttempts:{increment:1}}});
-      if(!attempt.count)return res.status(429).json({error:{code:'DELIVERY_PROOF_LOCKED',message:'Too many incorrect codes. Contact support.'}});
+      if(!attempt.count)return res.status(429).json({error:{code:'DELIVERY_PROOF_LOCKED',message:'The delivery code was entered incorrectly too many times. Verification is locked for this order; contact support to unlock it.'}});
       return res.status(403).json({error:{code:'INVALID_DELIVERY_CODE',message:'That delivery code does not match.'}});
     }
     await prisma.$transaction(async tx=>{
@@ -2215,8 +2215,8 @@ app.get('/api/v1/vendor/orders',requireUser,requireRole(Role.VENDOR),async (req:
   try {
     const vendor = await prisma.vendor.findFirst({where:{ownerId:req.auth!.userId},select:{id:true}});
     if(!vendor) return res.status(403).json({error:{code:'VENDOR_NOT_APPROVED',message:'An approved vendor account is required.'}});
-    const rows = await prisma.order.findMany({where:{vendorId:vendor.id,status:{not:OrderStatus.PENDING_PAYMENT},payments:{some:{status:'SUCCEEDED'}}},orderBy:{createdAt:'asc'},take:100,include:{customer:{select:{publicId:true}},items:{include:{addons:true}},events:{orderBy:{createdAt:'asc'}},delivery:{include:{assignedRider:{select:{publicId:true,user:{select:{name:true}}}}}}}});
-    const data=rows.map(({delivery,...order})=>({...order,delivery:delivery?{status:delivery.status,assignedAt:delivery.assignedAt,riderName:delivery.assignedRider?.user.name??null,riderPublicId:delivery.assignedRider?.publicId??null,pickupVerified:delivery.pickupVerifiedAt!==null}:null}));
+    const rows = await prisma.order.findMany({where:{vendorId:vendor.id,status:{not:OrderStatus.PENDING_PAYMENT},payments:{some:{status:'SUCCEEDED'}}},orderBy:{createdAt:'asc'},take:100,include:{customer:{select:{publicId:true}},items:{include:{addons:true,product:{select:{imageUrl:true}}}},events:{orderBy:{createdAt:'asc'}},delivery:{include:{assignedRider:{select:{publicId:true,user:{select:{name:true}}}}}}}});
+    const data=rows.map(({delivery,...order})=>({...order,items:order.items.map(item=>({...item,imageUrl:item.product?.imageUrl??null})),delivery:delivery?{status:delivery.status,assignedAt:delivery.assignedAt,riderName:delivery.assignedRider?.user.name??null,riderPublicId:delivery.assignedRider?.publicId??null,pickupVerified:delivery.pickupVerifiedAt!==null}:null}));
     return res.json({data});
   } catch(error) { return next(error); }
 });
@@ -2250,8 +2250,8 @@ app.post('/api/v1/vendor/orders/:orderId/pickup',requireUser,requireRole(Role.VE
   try{
     const vendor=await prisma.vendor.findFirst({where:{ownerId:req.auth!.userId,status:VendorStatus.APPROVED},select:{id:true}});if(!vendor)return res.status(403).json({error:{code:'VENDOR_NOT_APPROVED',message:'An approved vendor account is required.'}});
     const order=await prisma.order.findFirst({where:{id:routeParam(req,'orderId'),vendorId:vendor.id},select:{id:true,delivery:{select:{id:true,status:true,assignedRiderId:true,pickupVerifiedAt:true,pickupProofAttempts:true}}}});if(!order)return res.status(404).json({error:{code:'ORDER_NOT_FOUND',message:'Order not found.'}});
-    const delivery=order.delivery;if(!delivery||delivery.status!==DeliveryStatus.ASSIGNED||!delivery.assignedRiderId)return res.status(409).json({error:{code:'INVALID_DELIVERY_STATE',message:'This order does not have a rider awaiting pickup.'}});if(delivery.pickupVerifiedAt)return res.status(409).json({error:{code:'PICKUP_ALREADY_VERIFIED',message:'The rider pickup has already been verified.'}});if(delivery.pickupProofAttempts>=5)return res.status(429).json({error:{code:'PICKUP_CODE_LOCKED',message:'Too many incorrect codes. Contact support.'}});
-    const expected=Buffer.from(vendorPickupOtp(delivery.id,delivery.assignedRiderId));const provided=Buffer.from(input.data.code);if(!timingSafeEqual(expected,provided)){const attempt=await prisma.delivery.updateMany({where:{id:delivery.id,status:DeliveryStatus.ASSIGNED,pickupVerifiedAt:null,pickupProofAttempts:{lt:5}},data:{pickupProofAttempts:{increment:1}}});if(!attempt.count)return res.status(429).json({error:{code:'PICKUP_CODE_LOCKED',message:'Too many incorrect codes. Contact support.'}});return res.status(403).json({error:{code:'INVALID_PICKUP_CODE',message:'That rider pickup code does not match. Ask the rider to show it again.'}});}
+    const delivery=order.delivery;if(!delivery||delivery.status!==DeliveryStatus.ASSIGNED||!delivery.assignedRiderId)return res.status(409).json({error:{code:'INVALID_DELIVERY_STATE',message:'This order does not have a rider awaiting pickup.'}});if(delivery.pickupVerifiedAt)return res.status(409).json({error:{code:'PICKUP_ALREADY_VERIFIED',message:'The rider pickup has already been verified.'}});if(delivery.pickupProofAttempts>=5)return res.status(429).json({error:{code:'PICKUP_CODE_LOCKED',message:'The rider pickup code was entered incorrectly too many times. Verification is locked for this order; contact support to unlock it.'}});
+    const expected=Buffer.from(vendorPickupOtp(delivery.id,delivery.assignedRiderId));const provided=Buffer.from(input.data.code);if(!timingSafeEqual(expected,provided)){const attempt=await prisma.delivery.updateMany({where:{id:delivery.id,status:DeliveryStatus.ASSIGNED,pickupVerifiedAt:null,pickupProofAttempts:{lt:5}},data:{pickupProofAttempts:{increment:1}}});if(!attempt.count)return res.status(429).json({error:{code:'PICKUP_CODE_LOCKED',message:'The rider pickup code was entered incorrectly too many times. Verification is locked for this order; contact support to unlock it.'}});return res.status(403).json({error:{code:'INVALID_PICKUP_CODE',message:'That rider pickup code does not match. Ask the rider to show it again.'}});}
     await prisma.$transaction(async tx=>{const changed=await tx.delivery.updateMany({where:{id:delivery.id,status:DeliveryStatus.ASSIGNED,pickupVerifiedAt:null},data:{status:DeliveryStatus.PICKED_UP,pickedUpAt:new Date(),pickupVerifiedAt:new Date()}});if(!changed.count)throw new Error('DELIVERY_STATE_CONFLICT');await tx.order.update({where:{id:order.id},data:{status:OrderStatus.PICKED_UP}});await tx.orderStatusEvent.create({data:{orderId:order.id,status:OrderStatus.PICKED_UP,actorId:req.auth!.userId,note:'Vendor verified rider pickup code'}});});
     emitOrderStatusNotification(order.id,OrderStatus.PICKED_UP);
     return res.json({data:{deliveryId:delivery.id,status:DeliveryStatus.PICKED_UP,verified:true}});
@@ -2283,7 +2283,7 @@ app.post('/api/v1/vendor/orders/:orderId/status',requireUser,requireRole(Role.VE
         const delivery=await tx.delivery.create({data:{orderId:order.id,status:DeliveryStatus.UNASSIGNED}});
         deliveryId=delivery.id;
       }
-      const updatedOrder=await tx.order.findUnique({where:{id:order.id},include:{items:{include:{addons:true}},events:{orderBy:{createdAt:'asc'}},delivery:{include:{assignedRider:{include:{user:{select:{name:true}}}}}}}});
+      const updatedOrder=await tx.order.findUnique({where:{id:order.id},include:{items:{include:{addons:true,product:{select:{imageUrl:true}}}},events:{orderBy:{createdAt:'asc'}},delivery:{include:{assignedRider:{include:{user:{select:{name:true}}}}}}}});
       return {updatedOrder,deliveryId,refundOutcome};
     },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
     if(result.deliveryId)await dispatchDeliveryOffers(result.deliveryId);
@@ -2295,9 +2295,9 @@ app.post('/api/v1/vendor/orders/:orderId/status',requireUser,requireRole(Role.VE
       emitOrderStatusNotification(order.id,OrderStatus.REFUND_PENDING);
       await initiatePaystackRefundForOrder({orderId:order.id,paymentId:result.refundOutcome.paymentId,providerReference:result.refundOutcome.providerReference,amountMinor:result.refundOutcome.amountMinor,actorId:req.auth!.userId,reason:'Vendor declined order'});
     }
-    const refreshed=await prisma.order.findUnique({where:{id:order.id},include:{items:{include:{addons:true}},events:{orderBy:{createdAt:'asc'}},delivery:{include:{assignedRider:{include:{user:{select:{name:true}}}}}}}});
+    const refreshed=await prisma.order.findUnique({where:{id:order.id},include:{items:{include:{addons:true,product:{select:{imageUrl:true}}}},events:{orderBy:{createdAt:'asc'}},delivery:{include:{assignedRider:{include:{user:{select:{name:true}}}}}}}});
     const sourceOrder=refreshed??result.updatedOrder;
-    const finalOrder=sourceOrder?(()=>{const {delivery,...rest}=sourceOrder;return{...rest,delivery:delivery?{status:delivery.status,assignedAt:delivery.assignedAt,riderName:delivery.assignedRider?.user.name??null,pickupVerified:delivery.pickupVerifiedAt!==null}:null};})():null;
+    const finalOrder=sourceOrder?(()=>{const {delivery,...rest}=sourceOrder;return{...rest,items:rest.items.map(item=>({...item,imageUrl:item.product?.imageUrl??null})),delivery:delivery?{status:delivery.status,assignedAt:delivery.assignedAt,riderName:delivery.assignedRider?.user.name??null,pickupVerified:delivery.pickupVerifiedAt!==null}:null};})():null;
     return res.json({data:finalOrder});
   } catch(error) {
     if(error instanceof Error && error.message === 'ORDER_STATE_CONFLICT') return res.status(409).json({error:{code:'ORDER_STATE_CONFLICT',message:'The order changed. Refresh and try again.'}});

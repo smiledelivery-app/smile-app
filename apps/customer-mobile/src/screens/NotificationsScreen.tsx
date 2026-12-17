@@ -228,11 +228,11 @@ export default function NotificationsScreen({
 }: Props) {
   const p = customerPalette(c);
   const s = styles(p);
-  const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const [activeView, setActiveView] = useState<'today' | 'history'>('today');
 
   // Group notifications into Today, Yesterday, and Older sections
   const sections = useMemo(() => {
-    const filtered = filter === 'unread' ? items.filter(item => !item.readAt) : items;
+    const filtered = items;
 
     // Sort newest first
     const sorted = [...filtered].sort((a, b) => {
@@ -259,37 +259,26 @@ export default function NotificationsScreen({
       unreadCount: number;
     }> = [];
 
-    if (groups.today.length > 0) {
-      sectionConfigs.push({
-        key: 'today',
-        title: 'Today',
-        items: groups.today,
-        unreadCount: groups.today.filter(item => !item.readAt).length,
-      });
-    }
+    const visibleGroups = activeView === 'today'
+      ? [{key:'today' as const,title:'Today',items:groups.today}]
+      : [{key:'older' as const,title:'History',items:[...groups.yesterday,...groups.older]}];
 
-    if (groups.yesterday.length > 0) {
+    for (const section of visibleGroups) {
+      if (!section.items.length) continue;
       sectionConfigs.push({
-        key: 'yesterday',
-        title: 'Yesterday',
-        items: groups.yesterday,
-        unreadCount: groups.yesterday.filter(item => !item.readAt).length,
-      });
-    }
-
-    if (groups.older.length > 0) {
-      sectionConfigs.push({
-        key: 'older',
-        title: 'Older',
-        items: groups.older,
-        unreadCount: groups.older.filter(item => !item.readAt).length,
+        key: section.key,
+        title: section.title,
+        items: section.items,
+        unreadCount: section.items.filter(item => !item.readAt).length,
       });
     }
 
     return sectionConfigs;
-  }, [items, filter]);
+  }, [items, activeView]);
 
   const totalFilteredCount = sections.reduce((sum, sec) => sum + sec.items.length, 0);
+  const todayCount = items.filter(item => getSectionKey(item.createdAt) === 'today').length;
+  const historyCount = items.length - todayCount;
 
   return (
     <View style={s.screen}>
@@ -398,66 +387,47 @@ export default function NotificationsScreen({
             {/* Filter and Overview Bar */}
             <View style={s.filterRow}>
               <View style={s.filterChips}>
-                <Pressable
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: filter === 'all' }}
-                  onPress={() => setFilter('all')}
-                  style={({ pressed }) => [
-                    s.filterChip,
-                    filter === 'all' && s.filterChipActive,
-                    pressed && s.pressed,
-                  ]}
-                >
+                <Pressable accessibilityRole="tab" accessibilityState={{selected:activeView==='today'}} onPress={()=>setActiveView('today')} style={({pressed})=>[s.filterChip,activeView==='today'&&s.filterChipActive,pressed&&s.pressed]}>
                   <Text
                     style={[
                       s.filterChipText,
-                      filter === 'all' && s.filterChipTextActive,
+                      activeView === 'today' && s.filterChipTextActive,
                     ]}
                   >
-                    All ({items.length})
+                    Today ({todayCount})
                   </Text>
                 </Pressable>
 
-                <Pressable
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: filter === 'unread' }}
-                  onPress={() => setFilter('unread')}
-                  style={({ pressed }) => [
-                    s.filterChip,
-                    filter === 'unread' && s.filterChipActive,
-                    pressed && s.pressed,
-                  ]}
-                >
+                <Pressable accessibilityRole="tab" accessibilityState={{selected:activeView==='history'}} onPress={()=>setActiveView('history')} style={({pressed})=>[s.filterChip,activeView==='history'&&s.filterChipActive,pressed&&s.pressed]}>
                   <Text
                     style={[
                       s.filterChipText,
-                      filter === 'unread' && s.filterChipTextActive,
+                      activeView === 'history' && s.filterChipTextActive,
                     ]}
                   >
-                    Unread ({unreadCount})
+                    History ({historyCount})
                   </Text>
-                  {unreadCount > 0 && <View style={s.unreadPillDot} />}
                 </Pressable>
               </View>
 
             </View>
 
             {/* Empty Unread Filter View */}
-            {filter === 'unread' && totalFilteredCount === 0 ? (
+            {totalFilteredCount === 0 ? (
               <View style={s.emptyFilter}>
                 <View style={s.emptyFilterIcon}>
                   <Ionicons name="checkmark-circle-outline" size={28} color={p.primary} />
                 </View>
-                <Text style={s.emptyFilterTitle}>No unread notifications</Text>
+                <Text style={s.emptyFilterTitle}>{activeView==='today'?'Nothing new today':'No notification history'}</Text>
                 <Text style={s.emptyFilterCopy}>
                   You’re all caught up with your updates. Switch back to view your full history.
                 </Text>
                 <Pressable
                   accessibilityRole="button"
-                  onPress={() => setFilter('all')}
+                  onPress={() => setActiveView(activeView==='today'?'history':'today')}
                   style={({ pressed }) => [s.filterSwitchBtn, pressed && s.pressed]}
                 >
-                  <Text style={s.filterSwitchText}>View all notifications</Text>
+                  <Text style={s.filterSwitchText}>View {activeView==='today'?'history':'today’s notifications'}</Text>
                 </Pressable>
               </View>
             ) : (
@@ -708,23 +678,24 @@ const styles = (p: ReturnType<typeof customerPalette>) =>
       color: p.accent,
     },
     sectionCards: {
-      gap: 9,
+      gap: 0,
     },
     card: {
       position: 'relative',
       flexDirection: 'row',
       alignItems: 'center',
-      gap: 8,
-      padding: 12,
-      borderRadius: customerRadius.md,
-      borderWidth: 1,
+      gap: 7,
+      paddingHorizontal: 2,
+      paddingVertical: 8,
+      borderRadius: 0,
+      borderWidth: 0,
+      borderBottomWidth: StyleSheet.hairlineWidth,
       borderColor: p.border,
-      backgroundColor: p.surface,
+      backgroundColor: 'transparent',
       overflow: 'hidden',
     },
     cardUnread: {
-      borderColor: p.primary,
-      backgroundColor: p.primarySoft,
+      backgroundColor: 'transparent',
     },
     cardOpen: {
       flex: 1,
@@ -744,12 +715,12 @@ const styles = (p: ReturnType<typeof customerPalette>) =>
       color: p.primary,
     },
     deleteButton: {
-      width: 34,
-      height: 34,
-      borderRadius: customerRadius.sm,
+      width: 28,
+      height: 28,
+      borderRadius: 0,
       alignItems: 'center',
       justifyContent: 'center',
-      backgroundColor: p.surfaceAlt,
+      backgroundColor: 'transparent',
     },
     cardMetaRow: {
       flexDirection: 'row',

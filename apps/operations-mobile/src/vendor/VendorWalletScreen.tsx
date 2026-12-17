@@ -62,12 +62,12 @@ export default function VendorWalletScreen({token,colors:c,role='VENDOR'}:{token
 
       <View style={s.card}>
         <View style={s.sectionTop}><View style={s.sectionIcon}><Ionicons name="business-outline" size={20} color={c.green}/></View><View style={s.flex}><Text style={s.sectionTitle}>Add money by bank transfer</Text><Text style={s.copy}>Your personal Smile wallet account</Text></View>{wallet.dva?.status==='ACTIVE'&&wallet.dva.accountNumber?<View style={[s.statusPill,s.statusGood]}><Text style={s.statusText}>ACTIVE</Text></View>:null}</View>
-        {wallet.dva?.status==='ACTIVE'&&wallet.dva.accountNumber?<View style={{marginTop:12}}><Text style={s.copyStrong}>{wallet.dva.bankName??'Titan bank account'}</Text><Text selectable style={{fontSize:23,fontWeight:'900',color:c.ink,letterSpacing:1,marginTop:5}}>{wallet.dva.accountNumber}</Text><Text selectable style={s.copyStrong}>{wallet.dva.accountName??'Account name unavailable'}</Text><Text style={[s.copy,{marginTop:8}]}>Transfer to this account to fund your {role==='VENDOR'?'vendor':'rider'} wallet. Your balance updates after Paystack confirms the transfer.</Text></View>:<View style={{marginTop:12}}>{wallet.dva?.status==='PENDING'?<View style={{flexDirection:'row',alignItems:'center',gap:9}}><ActivityIndicator color={c.green}/><Text style={s.copy}>Setting up your Paystack Titan account…</Text></View>:<><Text style={s.copy}>{wallet.dva?.error||'Titan account setup has not completed.'}</Text><PrimaryButton title={dvaRetryBusy?'Retrying account setup…':'Retry Titan account setup'} secondary disabled={dvaRetryBusy} onPress={()=>void retryDva()} style={s.button}/></>}</View>}
+        {wallet.dva?.status==='ACTIVE'&&wallet.dva.accountNumber?<View style={{marginTop:9}}><Text style={s.copyStrong}>{wallet.dva.bankName??'Titan bank account'}</Text><Text selectable style={{fontSize:20,fontWeight:'900',color:c.ink,letterSpacing:.8,marginTop:3}}>{wallet.dva.accountNumber}</Text><Text selectable style={s.copyStrong}>{wallet.dva.accountName??'Account name unavailable'}</Text><Text style={[s.copy,{marginTop:6}]}>Transfer to this account to fund your {role==='VENDOR'?'vendor':'rider'} wallet. Your balance updates after Paystack confirms the transfer.</Text></View>:<View style={{marginTop:9}}>{wallet.dva?.status==='PENDING'?<View style={{flexDirection:'row',alignItems:'center',gap:9}}><ActivityIndicator color={c.green}/><Text style={s.copy}>Setting up your Paystack Titan account…</Text></View>:<><Text style={s.copy}>{wallet.dva?.error||'Titan account setup has not completed.'}</Text><PrimaryButton title={dvaRetryBusy?'Retrying account setup…':'Retry Titan account setup'} secondary disabled={dvaRetryBusy} onPress={()=>void retryDva()} style={s.button}/></>}</View>}
       </View>
 
       <View style={s.quickActions}>
         <Pressable accessibilityRole="button" accessibilityLabel="Withdraw" onPress={()=>setWithdrawModal(true)} disabled={!canWithdraw||!accountReady||(wallet.balanceMinor<10000)} style={[s.quickAction,s.quickActionPrimary,(!canWithdraw||!accountReady||(wallet.balanceMinor<10000))&&s.quickActionDisabled]}>
-          <View style={s.quickActionIconPrimary}><Ionicons name="arrow-up-outline" size={20} color="white"/></View>
+          <View style={s.quickActionIconPrimary}><Ionicons name="add" size={20} color="white"/></View>
           <Text style={s.quickActionPrimaryText}>Withdraw</Text>
         </Pressable>
         <Pressable accessibilityRole="button" onPress={()=>{setError('');setBankModal(false);setPayoutModal(true);}} style={s.quickAction}>
@@ -103,7 +103,7 @@ export default function VendorWalletScreen({token,colors:c,role='VENDOR'}:{token
           return <Pressable key={filter} accessibilityRole="button" accessibilityState={{selected}} onPress={()=>setHistoryFilter(filter)} style={[s.historyFilter,selected&&s.historyFilterSelected]}><Text style={[s.historyFilterText,selected&&s.historyFilterTextSelected]}>{filter==='SUCCESS'?'Success':filter.charAt(0)+filter.slice(1).toLowerCase()}</Text></Pressable>;
         })}
       </ScrollView>
-      {historyError?<View accessibilityRole="alert" style={s.empty}><Text style={s.error}>{historyError}</Text></View>:history.length?history.map(row=><TransactionRow key={row.id} row={row} colors={c}/>):<View style={s.empty}><View style={[s.emptyIcon,{width:56,height:56,borderRadius:0}]}><Ionicons name="receipt-outline" size={27} color={c.green}/></View><Text style={s.emptyTitle}>No {historyFilter==='ALL'?'wallet':historyFilter.toLowerCase()} activity</Text><Text style={[s.copy,{textAlign:'center',marginTop:4}]}>Transactions matching this filter will appear here.</Text></View>}
+      {historyError?<View accessibilityRole="alert" style={s.historyEmpty}><Text style={s.error}>{historyError}</Text></View>:history.length?history.map(row=><TransactionRow key={row.id} row={row} colors={c}/>):<View style={s.historyEmpty}><View style={[s.emptyIcon,{width:40,height:40,borderRadius:vendorRadius.sm}]}><Ionicons name="receipt-outline" size={21} color={c.green}/></View><Text style={s.emptyTitle}>No {historyFilter==='ALL'?'wallet':historyFilter.toLowerCase()} activity</Text><Text style={[s.copy,{textAlign:'center',marginTop:2}]}>Transactions matching this filter will appear here.</Text></View>}
     </>}
   </ScrollView>
   <Modal visible={payoutModal} transparent animationType="slide" onRequestClose={()=>{setPayoutModal(false);setBankModal(false);}}>
@@ -151,33 +151,33 @@ const styles=(c:AppColors)=>StyleSheet.create({
   title:{fontSize:vendorType.display,fontWeight:'900',letterSpacing:-.6,color:c.ink,marginTop:4},
   subtitle:{fontSize:12,color:c.muted,marginTop:3},
   refresh:{width:42,height:42,borderRadius:vendorRadius.md,backgroundColor:c.cream,alignItems:'center',justifyContent:'center'},
-  balanceCard:{position:'relative',overflow:'hidden',padding:vendorSpace.lg,borderRadius:vendorRadius.md,backgroundColor:c.green,marginBottom:vendorSpace.sm},
+  balanceCard:{position:'relative',overflow:'hidden',padding:vendorSpace.md,borderRadius:vendorRadius.sm,backgroundColor:c.green,marginBottom:vendorSpace.sm},
   balanceOrb:{display:'none'},
   balanceTop:{flexDirection:'row',alignItems:'center',gap:9},
-  walletMark:{width:40,height:40,borderRadius:vendorRadius.md,alignItems:'center',justifyContent:'center',backgroundColor:'rgba(255,255,255,.14)'},
+  walletMark:{width:34,height:34,borderRadius:vendorRadius.sm,alignItems:'center',justifyContent:'center',backgroundColor:'rgba(255,255,255,.14)'},
   balanceHeading:{flex:1},
   balanceCaption:{fontSize:9,fontWeight:'900',letterSpacing:1,color:'#e5efdc'},
   balanceCurrency:{fontSize:8,fontWeight:'800',letterSpacing:.5,color:'#cddbd1',marginTop:3},
-  balanceEye:{width:38,height:38,alignItems:'center',justifyContent:'center',borderRadius:vendorRadius.pill,backgroundColor:'rgba(255,255,255,.12)'},
-  balance:{fontSize:34,fontWeight:'900',letterSpacing:-.5,color:'white',marginTop:vendorSpace.md},
+  balanceEye:{width:34,height:34,alignItems:'center',justifyContent:'center',borderRadius:vendorRadius.pill,backgroundColor:'rgba(255,255,255,.12)'},
+  balance:{fontSize:30,fontWeight:'900',letterSpacing:-.5,color:'white',marginTop:vendorSpace.sm},
   balanceNote:{fontSize:10,color:'#E3EFE6',marginTop:3},
-  balanceFoot:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,paddingTop:vendorSpace.sm,marginTop:vendorSpace.md,borderTopWidth:1,borderTopColor:'rgba(255,255,255,.16)'},
+  balanceFoot:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,paddingTop:vendorSpace.xs,marginTop:vendorSpace.sm,borderTopWidth:1,borderTopColor:'rgba(255,255,255,.16)'},
   balanceStatus:{flexDirection:'row',alignItems:'center',gap:6},
   balanceStatusDot:{width:6,height:6,borderRadius:3,backgroundColor:'#E3EFE6'},
   balanceStatusText:{fontSize:9,fontWeight:'900',color:'#edf4e9'},
   balanceSecure:{flexDirection:'row',alignItems:'center',gap:4},
   balanceSecureText:{fontSize:9,fontWeight:'800',color:'#E3EFE6'},
   quickActions:{flexDirection:'row',gap:8,marginTop:8,marginBottom:4},
-  quickAction:{flex:1,minHeight:76,alignItems:'center',justifyContent:'center',gap:7,borderWidth:1,borderColor:c.line,borderRadius:vendorRadius.lg,backgroundColor:c.card},
+  quickAction:{flex:1,minHeight:62,alignItems:'center',justifyContent:'center',gap:4,borderWidth:1,borderColor:c.line,borderRadius:vendorRadius.sm,backgroundColor:c.card},
   quickActionPrimary:{borderColor:c.green,backgroundColor:c.green},
   quickActionDisabled:{opacity:.5},
-  quickActionIconPrimary:{width:34,height:34,alignItems:'center',justifyContent:'center',borderRadius:vendorRadius.pill,backgroundColor:'rgba(255,255,255,.14)',borderWidth:1,borderColor:'rgba(255,255,255,.12)'},
-  quickActionIcon:{width:34,height:34,alignItems:'center',justifyContent:'center',borderRadius:vendorRadius.pill,backgroundColor:c.mint},
+  quickActionIconPrimary:{width:28,height:28,alignItems:'center',justifyContent:'center',borderRadius:vendorRadius.pill,backgroundColor:'rgba(255,255,255,.14)',borderWidth:1,borderColor:'rgba(255,255,255,.12)'},
+  quickActionIcon:{width:28,height:28,alignItems:'center',justifyContent:'center',borderRadius:vendorRadius.pill,backgroundColor:c.mint},
   quickActionPrimaryText:{fontSize:10,fontWeight:'900',color:'white'},
   quickActionText:{fontSize:10,fontWeight:'900',color:c.ink},
-  card:{padding:vendorSpace.md,borderWidth:1,borderColor:c.line,borderRadius:vendorRadius.lg,backgroundColor:c.card,marginTop:vendorSpace.sm},
+  card:{padding:vendorSpace.sm,borderWidth:1,borderColor:c.line,borderRadius:vendorRadius.sm,backgroundColor:c.card,marginTop:vendorSpace.sm},
   sectionTop:{flexDirection:'row',alignItems:'center',gap:10},
-  sectionIcon:{width:40,height:40,borderRadius:vendorRadius.md,alignItems:'center',justifyContent:'center',backgroundColor:c.cream},
+  sectionIcon:{width:34,height:34,borderRadius:vendorRadius.sm,alignItems:'center',justifyContent:'center',backgroundColor:c.cream},
   cardAction:{width:42,height:42,borderRadius:vendorRadius.md,alignItems:'center',justifyContent:'center',backgroundColor:c.cream,borderWidth:1,borderColor:c.line},
   flex:{flex:1},
   sectionTitle:{fontSize:14,fontWeight:'900',color:c.ink},
@@ -209,23 +209,24 @@ const styles=(c:AppColors)=>StyleSheet.create({
   empty:{alignItems:'center',padding:vendorSpace.xl,borderWidth:1,borderColor:c.line,borderRadius:vendorRadius.lg,backgroundColor:c.card,marginTop:vendorSpace.sm},
   emptyIcon:{width:48,height:48,borderRadius:vendorRadius.md,backgroundColor:c.cream,alignItems:'center',justifyContent:'center'},
   emptyTitle:{fontSize:14,fontWeight:'900',color:c.ink,marginTop:10},
-  transaction:{flexDirection:'row',alignItems:'center',gap:10,padding:12,borderWidth:1,borderColor:c.line,borderRadius:vendorRadius.md,backgroundColor:c.card,marginTop:8},
-  txIcon:{width:39,height:39,borderRadius:vendorRadius.md,alignItems:'center',justifyContent:'center'},
+  transaction:{flexDirection:'row',alignItems:'center',gap:9,paddingHorizontal:2,paddingVertical:9,borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:c.line,backgroundColor:'transparent'},
+  txIcon:{width:32,height:32,borderRadius:vendorRadius.sm,alignItems:'center',justifyContent:'center'},
   txIn:{backgroundColor:c.mint},
   txOut:{backgroundColor:c.isDark?'#392a20':'#fdf0ed'},
   txCopy:{flex:1,minWidth:0},
   txTitle:{fontSize:12,fontWeight:'900',color:c.ink},
-  txStatusBadge:{alignSelf:'flex-start',flexDirection:'row',alignItems:'center',gap:5,paddingHorizontal:7,paddingVertical:4,marginTop:5,borderRadius:vendorRadius.pill},
+  txStatusBadge:{alignSelf:'flex-start',flexDirection:'row',alignItems:'center',gap:4,paddingHorizontal:6,paddingVertical:3,marginTop:3,borderRadius:vendorRadius.pill},
   txStatusDot:{width:5,height:5,borderRadius:3},
   txStatus:{fontSize:9,fontWeight:'800'},
   txAmount:{fontSize:12,fontWeight:'900',color:c.green},
   txDebit:{color:c.ink},
+  historyEmpty:{alignItems:'center',paddingVertical:vendorSpace.lg,paddingHorizontal:vendorSpace.md,borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:c.line},
   notice:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8,padding:12,borderWidth:1,borderColor:c.line,borderRadius:vendorRadius.md,backgroundColor:c.mint,marginBottom:10},
   noticeText:{flex:1,fontSize:11,lineHeight:16,color:c.green},
   errorBox:{padding:11,borderWidth:1,borderColor:c.isDark?'#58332d':'#f1d8d2',borderRadius:vendorRadius.md,backgroundColor:c.isDark?'#392a20':'#fdf0ed',marginBottom:10},
   error:{fontSize:11,lineHeight:16,color:c.isDark?'#f0877a':'#a44232'},
   modalBackdrop:{flex:1,justifyContent:'flex-end',backgroundColor:'rgba(0,0,0,.42)'},
-  modal:{maxHeight:'82%',padding:vendorSpace.lg,paddingBottom:vendorSpace.xl,backgroundColor:c.paper,borderTopLeftRadius:vendorRadius.xl,borderTopRightRadius:vendorRadius.xl},
+  modal:{maxHeight:'82%',padding:vendorSpace.lg,paddingBottom:vendorSpace.xl,backgroundColor:c.paper,borderTopLeftRadius:vendorRadius.lg,borderTopRightRadius:vendorRadius.lg},
   modalHead:{flexDirection:'row',alignItems:'flex-start',justifyContent:'space-between',gap:12,marginBottom:12},
   modalTitle:{fontSize:18,fontWeight:'900',color:c.ink},
   bankSearchPanel:{flexShrink:1},

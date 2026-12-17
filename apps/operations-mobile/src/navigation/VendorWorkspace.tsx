@@ -86,7 +86,7 @@ export default function VendorWorkspace(p:Props){
   const loadProfile=async()=>{if(!p.authorized)return;setProfileLoading(true);setProfileError('');try{const loaded=await api.get<VendorProfile>('/vendor/profile',p.token);setProfile(loaded);p.onStoreName(loaded.name);const user=await api.get<VendorUserProfile>('/auth/profile',p.token);setAccount(user);setProfileDraft({name:user.name,phone:user.phone??''});}catch(e){setProfileError(e instanceof Error?e.message:'Could not load account details.');}finally{setProfileLoading(false);}};
   const loadCatalog=async()=>{setProductsLoading(true);setProductsError('');try{setProducts(await api.get<VendorProduct[]>('/vendor/products',p.token));}catch(e){setProductsError(e instanceof Error?e.message:'Could not load products.');}finally{setProductsLoading(false);}};
   useEffect(()=>{void loadProfile();},[p.token,p.authorized]);
-  useEffect(()=>{if(tab==='products'&&(approved||profile?.status==='PENDING_REVIEW'))void loadCatalog();},[tab,p.token,approved,profile?.status]);
+  useEffect(()=>{if((tab==='products'||tab==='orders')&&(approved||profile?.status==='PENDING_REVIEW'))void loadCatalog();},[tab,p.token,approved,profile?.status]);
   const resetProductForm=()=>{setDraft({name:'',description:'',category:'',price:'',stock:'',imageUrl:''});setAddonDrafts([]);setEditingProduct(null);setFormOpen(false);};
   const startProductEdit=(product:VendorProduct)=>{setDraft({name:product.name,description:product.description??'',category:product.category,price:(product.priceMinor/100).toFixed(2),stock:product.stock===null?'':String(product.stock),imageUrl:product.imageUrl??''});setAddonDrafts(product.addons.map(addon=>({id:addon.id,name:addon.name,price:(addon.priceMinor/100).toFixed(2)})));setEditingProduct(product.id);setFormOpen(true);setProductsError('');};
   const pickProductImage=async()=>{setProductsError('');try{const result=await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],allowsEditing:true,aspect:[1,1],quality:.82});if(result.canceled)return;const asset=result.assets[0];if(!asset)return;setMediaBusy(true);const signature=await api.post<{cloudName:string;apiKey:string;timestamp:number;folder:string;signature:string}>('/vendor/media/sign',{},p.token);const response=await uploadMediaAsset(`https://api.cloudinary.com/v1_1/${encodeURIComponent(signature.cloudName)}/image/upload`,asset,`product-${Date.now()}.jpg`,{api_key:signature.apiKey,timestamp:String(signature.timestamp),folder:signature.folder,signature:signature.signature});const uploaded=await response.json().catch(()=>null) as {secure_url?:string;error?:{message?:string}}|null;if(!response.ok||!uploaded?.secure_url)throw new Error(uploaded?.error?.message??'Could not upload this image. Try another photo.');setDraft(current=>({...current,imageUrl:uploaded.secure_url!}));}catch(e){setProductsError(e instanceof Error?e.message:'Could not choose or upload the product image.');}finally{setMediaBusy(false);}};
@@ -113,7 +113,7 @@ export default function VendorWorkspace(p:Props){
   const openHistory=()=>{setHistoryFilter('all');setOrderPeriod('All time');setHistoryOpen(true);};
   const fixedEyebrow=tab==='orders'?'STORE QUEUE':tab==='products'?'YOUR MENU':tab==='account'?'YOUR WORKSPACE':'STORE OPERATIONS';const fixedTitle=tab==='orders'?'Orders':tab==='products'?'Products & extras':tab==='account'?'Profile':'Overview';const fixedBody=tab==='orders'?(todayOrders.length?`${orderTabCounts.incoming} incoming · ${orderTabCounts.accepted} accepted · ${todayOrders.length} orders today`:'Today’s orders will appear here. Older orders are in history.'):tab==='products'?'List each thing you sell and set a separate price for every extra.':tab==='account'?'Manage your personal details and your store.':'Manage incoming orders and your store menu.';
   return <View style={s.flex}>{tab!=='overview'&&<View style={s.fixedHeader}><Heading eyebrow={fixedEyebrow} title={fixedTitle} body={fixedBody} c={c} loading={tab==='orders'&&p.loading} onRefresh={tab==='orders'?p.onReload:undefined} onHistory={tab==='orders'?openHistory:undefined}/></View>}<ScrollView key={tab} style={s.flex} contentContainerStyle={s.content} refreshControl={tab==='orders'?<RefreshControl refreshing={p.loading} onRefresh={p.onReload} tintColor={c.green}/>:undefined}>{pendingReview&&!pendingReviewDismissed&&<View style={s.review}><View style={s.reviewHeader}><Text style={s.reviewTitle}>Application pending review</Text><Pressable accessibilityRole="button" accessibilityLabel="Dismiss application review notice" onPress={()=>setPendingReviewDismissed(true)} hitSlop={8}><Ionicons name="close" size={18} color={c.muted}/></Pressable></View><Text style={s.copy}>You can prepare your menu and explore the workspace while we review your application. Orders and payouts activate after approval.</Text></View>}
-    {tab==='overview'&&<><Heading eyebrow="STORE OPERATIONS" title="Overview" body="Manage incoming orders and your store menu." c={c}/>{p.notice?<Text style={s.success}>{p.notice}</Text>:null}{p.error?<Text accessibilityRole="alert" style={s.error}>{p.error}</Text>:null}<View style={s.hero}><Text style={s.heroTitle}>{profile?.name??'Your store'}</Text><View style={s.metrics}><Metric label="NEW TODAY" value={orderTabCounts.incoming} c={c}/><Metric label="IN PROGRESS" value={orderTabCounts.accepted} c={c}/><Metric label="ORDERS TODAY" value={todayOrders.length} c={c}/></View></View><View style={s.titleRow}><Text style={s.title}>Needs your attention</Text><Pressable accessibilityRole="button" onPress={()=>setTab('orders')}><Text style={s.link}>All orders ›</Text></Pressable></View>{todayOrders.filter(o=>['CONFIRMED','ACCEPTED_BY_VENDOR','PREPARING'].includes(o.status)).slice(0,3).map(order=><OrderCard key={order.id} order={order} busy={p.busyId===order.id} colors={c} onAction={p.onOrderAction} onVerifyPickup={p.onVerifyPickup} onCancel={p.onCancelOrder} onMessageRider={item=>setChatOrderId(item.id)}/>)}{!todayOrders.some(o=>['CONFIRMED','ACCEPTED_BY_VENDOR','PREPARING'].includes(o.status))&&<Empty title="You're all caught up" body="New store orders will appear here." c={c}/>}</>}
+    {tab==='overview'&&<><Heading eyebrow="STORE OPERATIONS" title="Overview" body="Manage incoming orders and your store menu." c={c}/>{p.notice?<Text style={s.success}>{p.notice}</Text>:null}{p.error?<Text accessibilityRole="alert" style={s.error}>{p.error}</Text>:null}<View style={s.hero}><Text style={s.heroTitle}>{profile?.name??'Your store'}</Text><View style={s.metrics}><Metric label="NEW TODAY" value={orderTabCounts.incoming} c={c}/><Metric label="IN PROGRESS" value={orderTabCounts.accepted} c={c}/><Metric label="ORDERS TODAY" value={todayOrders.length} c={c}/></View></View><View style={s.titleRow}><Text style={s.title}>Needs your attention</Text><Pressable accessibilityRole="button" onPress={()=>setTab('orders')}><Text style={s.link}>All orders ›</Text></Pressable></View>{todayOrders.filter(o=>['CONFIRMED','ACCEPTED_BY_VENDOR','PREPARING'].includes(o.status)).slice(0,3).map(order=><OrderCard key={order.id} order={order} products={products} busy={p.busyId===order.id} colors={c} onAction={p.onOrderAction} onVerifyPickup={p.onVerifyPickup} onCancel={p.onCancelOrder} onMessageRider={item=>setChatOrderId(item.id)}/>)}{!todayOrders.some(o=>['CONFIRMED','ACCEPTED_BY_VENDOR','PREPARING'].includes(o.status))&&<Empty title="You're all caught up" body="New store orders will appear here." c={c}/>}</>}
     {tab==='orders'&&<>
       <View style={s.orderSegment} accessibilityRole="tablist">
         {VENDOR_ORDER_TABS.map(item=>{
@@ -137,7 +137,7 @@ export default function VendorWorkspace(p:Props){
           </View>
           <View style={s.orderCountBadge}><Ionicons name={orderTab==='incoming'?'notifications-outline':orderTab==='accepted'?'time-outline':'checkmark-circle-outline'} size={13} color={c.green}/><Text style={s.orderCountText}>{visibleTabOrders.length}</Text></View>
         </View>
-        {visibleTabOrders.map(order=><OrderCard key={order.id} order={order} busy={p.busyId===order.id} colors={c} onAction={p.onOrderAction} onVerifyPickup={p.onVerifyPickup} onCancel={p.onCancelOrder} onMessageRider={item=>setChatOrderId(item.id)}/>)}
+        {visibleTabOrders.map(order=><OrderCard key={order.id} order={order} products={products} busy={p.busyId===order.id} colors={c} onAction={p.onOrderAction} onVerifyPickup={p.onVerifyPickup} onCancel={p.onCancelOrder} onMessageRider={item=>setChatOrderId(item.id)}/>)}
         {p.orders.length>todayOrders.length&&<Pressable accessibilityRole="button" onPress={openHistory} style={s.historyLinkButton}><Ionicons name="history" size={16} color={c.green}/><Text style={s.link}>View older orders in history ({p.orders.length-todayOrders.length})</Text></Pressable>}
       </>
       :<><Empty title={orderTab==='incoming'?'No incoming orders':orderTab==='accepted'?'No accepted orders':'No completed orders yet'} body={orderTab==='incoming'?'Paid customer orders awaiting acceptance or rejection will appear here.':orderTab==='accepted'?'Orders you accept and prepare for pickup will appear here.':'Orders delivered to customers will appear here.'} c={c}/>{p.orders.length>0&&<Pressable accessibilityRole="button" onPress={openHistory} style={s.historyLinkButton}><Ionicons name="history" size={16} color={c.green}/><Text style={s.link}>View order history ({p.orders.length})</Text></Pressable>}</>}
@@ -149,7 +149,7 @@ export default function VendorWorkspace(p:Props){
         <View style={s.accountHeroTop}>
           {profile?.logoUrl?<Image source={{uri:profile.logoUrl}} style={s.storeAvatar}/>:<View style={s.storeAvatarFallback}><Ionicons name="storefront-outline" size={24} color={c.green}/></View>}
           <View style={s.accountHeroCopy}>
-            <View style={s.accountOwnerRow}><View style={s.storeStatusDot}/><Text style={s.accountOwnerEyebrow}>VENDOR ACCOUNT</Text></View>
+            <View style={s.accountOwnerRow}><View style={s.storeStatusDot}/><Text style={s.accountOwnerEyebrow}>VENDOR ACCOUNT</Text><View style={s.accountStatusBadge}><Text style={s.accountStatusText}>{profile?.status==='APPROVED'?'LIVE':'IN REVIEW'}</Text></View></View>
             <Text numberOfLines={1} style={s.accountStoreName}>{profile?.name??'Your store'}</Text>
             <Text numberOfLines={1} style={s.accountOwner}>{account?.name??profile?.ownerName??'Vendor account'}</Text>
             {profile?.id&&<Text selectable style={s.accountOwner}>VENDOR ID · {profile.publicId??profile.id}</Text>}
@@ -160,33 +160,27 @@ export default function VendorWorkspace(p:Props){
         <View style={s.accountStats}>
           <View style={s.accountStat}><Text style={s.accountStatValue}>{p.orders.filter(order=>order.status==='CONFIRMED').length}</Text><Text style={s.accountStatLabel}>NEW ORDERS</Text></View>
           <View style={s.accountStat}><Text style={s.accountStatValue}>{p.orders.filter(order=>['ACCEPTED_BY_VENDOR','PREPARING'].includes(order.status)).length}</Text><Text style={s.accountStatLabel}>PREPARING</Text></View>
-          <View style={s.accountStat}><Text style={s.accountStatValue}>{profile?.status==='APPROVED'?'LIVE':'REVIEW'}</Text><Text style={s.accountStatLabel}>STORE STATUS</Text></View>
         </View>
       </View>
 
       <View style={s.accountQuickGrid}>
         <Pressable accessibilityRole="button" onPress={()=>setEditingStore(true)} style={s.accountQuickTile}>
-          <View style={s.accountQuickIcon}><Ionicons name="storefront-outline" size={20} color={c.green}/></View>
-          <View style={s.accountQuickCopy}><Text style={s.accountQuickTitle}>Store</Text><Text style={s.accountQuickDetail}>Details & hours</Text></View>
-          <Ionicons name="chevron-forward" size={16} color={c.muted}/>
+          <View style={s.accountQuickIcon}><Ionicons name="storefront-outline" size={19} color={c.green}/></View>
+          <Text style={s.accountQuickTitle}>Store</Text><Text style={s.accountQuickDetail}>Details & hours</Text>
         </Pressable>
         <Pressable accessibilityRole="button" onPress={()=>setTab('wallet')} style={s.accountQuickTile}>
-          <View style={s.accountQuickIcon}><Ionicons name="wallet-outline" size={20} color={c.green}/></View>
-          <View style={s.accountQuickCopy}><Text style={s.accountQuickTitle}>Wallet</Text><Text style={s.accountQuickDetail}>Payouts & balance</Text></View>
-          <Ionicons name="chevron-forward" size={16} color={c.muted}/>
+          <View style={s.accountQuickIcon}><Ionicons name="wallet-outline" size={19} color={c.green}/></View>
+          <Text style={s.accountQuickTitle}>Wallet</Text><Text style={s.accountQuickDetail}>Payouts</Text>
         </Pressable>
         <Pressable accessibilityRole="button" onPress={()=>setAccountScreen('password')} style={s.accountQuickTile}>
-          <View style={s.accountQuickIcon}><Ionicons name="shield-checkmark-outline" size={20} color={c.green}/></View>
-          <View style={s.accountQuickCopy}><Text style={s.accountQuickTitle}>Security</Text><Text style={s.accountQuickDetail}>Password & access</Text></View>
-          <Ionicons name="chevron-forward" size={16} color={c.muted}/>
+          <View style={s.accountQuickIcon}><Ionicons name="shield-checkmark-outline" size={19} color={c.green}/></View>
+          <Text style={s.accountQuickTitle}>Security</Text><Text style={s.accountQuickDetail}>Password</Text>
         </Pressable>
       </View>
 
-      <Text style={s.accountSection}>ACCOUNT</Text>
+      <Text style={s.accountSection}>YOUR PROFILE</Text>
       <View style={s.accountGroup}>
-        <ProfileAction icon="person-outline" title="Edit profile" c={c} onPress={()=>setEditingProfile(true)}/>
-        <ProfileAction icon="storefront-outline" title="Edit store details" c={c} onPress={()=>setEditingStore(true)}/>
-        <ProfileAction icon="lock-closed-outline" title="Change password" c={c} onPress={()=>setAccountScreen('password')} last/>
+        <ProfileAction icon="person-outline" title="Edit profile" c={c} onPress={()=>setEditingProfile(true)} last/>
       </View>
       {editingProfile&&<View style={s.card}>
         <Text style={s.formTitle}>Personal details</Text>
@@ -238,7 +232,7 @@ export default function VendorWorkspace(p:Props){
           })}
         </ScrollView>
         {p.loading&&!p.orders.length?<ActivityIndicator style={s.loader} color={c.green}/>
-        :historyOrders.length?historyOrders.map(order=><OrderCard key={order.id} order={order} busy={p.busyId===order.id} colors={c} onAction={p.onOrderAction} onVerifyPickup={p.onVerifyPickup} onCancel={p.onCancelOrder} onMessageRider={item=>setChatOrderId(item.id)}/>)
+        :historyOrders.length?historyOrders.map(order=><OrderCard key={order.id} order={order} products={products} busy={p.busyId===order.id} colors={c} onAction={p.onOrderAction} onVerifyPickup={p.onVerifyPickup} onCancel={p.onCancelOrder} onMessageRider={item=>setChatOrderId(item.id)}/>)
         :<>
           <Empty title={p.orders.length===0?'No orders yet':'No matching orders'} body={p.orders.length===0?'Orders from customers will appear here once placed.':'Try clearing the date range or status filter to view more orders.'} c={c}/>
           {(orderPeriod!=='All time'||historyFilter!=='all')&&<Pressable accessibilityRole="button" onPress={()=>{setOrderPeriod('All time');setHistoryFilter('all');}} style={s.clearOrderFilter}><Text style={s.link}>Reset history filters</Text></Pressable>}
@@ -441,29 +435,31 @@ const styles=(c:AppColors)=>StyleSheet.create({
   error:{color:c.isDark?'#f0877a':'#a34232',fontSize:12,lineHeight:17,marginTop:vendorSpace.sm},
   accountSection:{fontSize:9,fontWeight:'900',letterSpacing:1.2,color:c.green,marginTop:vendorSpace.sm,marginBottom:-vendorSpace.xs},
   accountGroup:{paddingHorizontal:vendorSpace.sm,borderWidth:1,borderColor:c.line,borderRadius:vendorRadius.lg,backgroundColor:c.card,overflow:'hidden'},
-  accountHero:{position:'relative',overflow:'hidden',padding:vendorSpace.lg,borderRadius:vendorRadius.md,backgroundColor:c.green},
+  accountHero:{position:'relative',overflow:'hidden',padding:vendorSpace.md,borderWidth:1,borderColor:c.line,borderRadius:vendorRadius.lg,backgroundColor:c.card},
   accountHeroGlow:{display:'none'},
   accountHeroTop:{flexDirection:'row',alignItems:'center',gap:vendorSpace.sm},
-  storeAvatar:{width:58,height:58,borderRadius:vendorRadius.lg,borderWidth:1,borderColor:'rgba(255,255,255,.28)',backgroundColor:'rgba(255,255,255,.12)'},
-  storeAvatarFallback:{width:58,height:58,alignItems:'center',justifyContent:'center',borderRadius:vendorRadius.lg,borderWidth:1,borderColor:'rgba(255,255,255,.28)',backgroundColor:'rgba(255,255,255,.12)'},
+  storeAvatar:{width:56,height:56,borderRadius:vendorRadius.md,borderWidth:1,borderColor:c.line,backgroundColor:c.cream},
+  storeAvatarFallback:{width:56,height:56,alignItems:'center',justifyContent:'center',borderRadius:vendorRadius.md,borderWidth:1,borderColor:c.line,backgroundColor:c.mint},
   accountHeroCopy:{flex:1,minWidth:0},
-  accountOwnerRow:{flexDirection:'row',alignItems:'center',gap:6,marginBottom:4},
-  accountOwnerEyebrow:{fontSize:8,fontWeight:'900',letterSpacing:1,color:'#E3EFE6'},
-  accountStoreName:{fontSize:20,lineHeight:24,fontWeight:'900',letterSpacing:-.4,color:'white'},
-  accountOwner:{fontSize:10,color:'#E3EFE6',marginTop:3},
-  accountEditButton:{width:40,height:40,alignItems:'center',justifyContent:'center',borderRadius:vendorRadius.md,borderWidth:1,borderColor:'rgba(255,255,255,.18)',backgroundColor:'rgba(255,255,255,.12)'},
-  accountHeroDivider:{height:1,backgroundColor:'rgba(255,255,255,.16)',marginVertical:vendorSpace.md},
-  accountStats:{flexDirection:'row',alignItems:'stretch'},
+  accountOwnerRow:{flexDirection:'row',alignItems:'center',flexWrap:'wrap',gap:6,marginBottom:4},
+  accountOwnerEyebrow:{fontSize:8,fontWeight:'900',letterSpacing:1,color:c.muted},
+  accountStatusBadge:{paddingHorizontal:7,paddingVertical:3,borderRadius:vendorRadius.pill,backgroundColor:c.mint},
+  accountStatusText:{fontSize:8,fontWeight:'900',letterSpacing:.5,color:c.green},
+  accountStoreName:{fontSize:19,lineHeight:24,fontWeight:'900',letterSpacing:-.4,color:c.ink},
+  accountOwner:{fontSize:10,color:c.muted,marginTop:3},
+  accountEditButton:{width:36,height:36,alignItems:'center',justifyContent:'center',borderRadius:vendorRadius.md,borderWidth:1,borderColor:c.line,backgroundColor:c.cream},
+  accountHeroDivider:{height:1,backgroundColor:c.line,marginVertical:vendorSpace.md},
+  accountStats:{flexDirection:'row',alignItems:'stretch',justifyContent:'flex-start',gap:vendorSpace.xl},
   accountStat:{flex:1,alignItems:'center',justifyContent:'center'},
-  accountStatValue:{fontSize:15,fontWeight:'900',color:'white'},
-  accountStatLabel:{fontSize:8,fontWeight:'900',letterSpacing:.5,color:'#E3EFE6',marginTop:3,textAlign:'center'},
-  storeStatusDot:{width:6,height:6,borderRadius:3,backgroundColor:'#E3EFE6'},
-  accountQuickGrid:{flexDirection:'row',flexWrap:'wrap',gap:8},
-  accountQuickTile:{width:'48.6%',minHeight:74,flexDirection:'row',alignItems:'center',gap:8,paddingHorizontal:10,borderWidth:1,borderColor:c.line,borderRadius:vendorRadius.lg,backgroundColor:c.card},
-  accountQuickIcon:{width:38,height:38,alignItems:'center',justifyContent:'center',borderRadius:vendorRadius.md,backgroundColor:c.mint},
+  accountStatValue:{fontSize:16,fontWeight:'900',color:c.green},
+  accountStatLabel:{fontSize:8,fontWeight:'900',letterSpacing:.5,color:c.muted,marginTop:3},
+  storeStatusDot:{width:6,height:6,borderRadius:3,backgroundColor:c.green},
+  accountQuickGrid:{flexDirection:'row',gap:8},
+  accountQuickTile:{flex:1,minWidth:0,minHeight:96,alignItems:'center',justifyContent:'center',gap:4,paddingHorizontal:4,paddingVertical:10,borderWidth:1,borderColor:c.line,borderRadius:vendorRadius.md,backgroundColor:c.card},
+  accountQuickIcon:{width:36,height:36,alignItems:'center',justifyContent:'center',borderRadius:vendorRadius.md,backgroundColor:c.mint,marginBottom:2},
   accountQuickCopy:{flex:1,minWidth:0},
-  accountQuickTitle:{fontSize:12,fontWeight:'900',color:c.ink},
-  accountQuickDetail:{fontSize:9,lineHeight:13,color:c.muted,marginTop:2},
+  accountQuickTitle:{fontSize:11,fontWeight:'900',color:c.ink},
+  accountQuickDetail:{fontSize:8,lineHeight:12,color:c.muted,marginTop:1,textAlign:'center'},
   profileAction:{minHeight:62,paddingHorizontal:4,flexDirection:'row',alignItems:'center',gap:vendorSpace.sm},
   profileActionDivider:{borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:c.line},
   profileActionIcon:{width:37,height:37,alignItems:'center',justifyContent:'center',borderRadius:vendorRadius.md,backgroundColor:c.cream},

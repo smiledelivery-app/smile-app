@@ -3,7 +3,7 @@ const { withAppBuildGradle, withGradleProperties } = require('expo/config-plugin
 module.exports = function withAndroidR8Optimization(config) {
   config = withGradleProperties(config, config => {
     const settings = [
-      ['android.enableProguardInReleaseBuilds', 'true'],
+      ['android.enableMinifyInReleaseBuilds', 'true'],
       ['android.enableShrinkResourcesInReleaseBuilds', 'true'],
     ];
     for (const [key, value] of settings) {
