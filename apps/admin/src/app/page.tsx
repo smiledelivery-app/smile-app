@@ -262,6 +262,7 @@ export default function AdminPage() {
             const Icon = item.icon;
             return <Link key={item.id} aria-label={item.label} title={item.label} href={viewRoutes[item.id]} className={`nav-item ${view === item.id ? 'active' : ''}`}><Icon size={17} strokeWidth={1.8} /><span>{item.label}</span>{item.id === 'orders' && <span className="nav-live-dot" />}</Link>;
           })}
+          {user.roles.some(role => ['ADMIN','SUPER_ADMIN','OPERATIONS_MANAGER'].includes(role)) && <Link href="/restaurants" className="nav-item"><Store size={17} strokeWidth={1.8}/><span>Restaurants</span></Link>}
         </nav>
         <div className="sidebar-bottom">
           <div className="sidebar-status"><span className="status-dot" /><span>Connected to API</span></div>

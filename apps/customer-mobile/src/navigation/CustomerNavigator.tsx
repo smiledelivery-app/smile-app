@@ -353,7 +353,8 @@ export default function App(){
     finally{setBusy(false);}
   };
   const add= (product:Product,addons:import('../screens/VendorMenuScreen').Choice[]=[],quantity=1)=>{if(!activeVendor)return;if(pendingPaymentOrder){setNotice('Finish payment for your current order before adding more items.');return;}if(cart.length&&cart[0].vendorId!==activeVendor.id){setNotice('Your bag is for one kitchen at a time. Finish or clear the current bag first.');return;}const key=(xs:typeof addons)=>xs.map(x=>`${x.addon.id}:${x.quantity}`).sort().join('|');setCart(lines=>{const existing=lines.find(line=>line.product.id===product.id&&key(line.addons)===key(addons));return existing?lines.map(line=>line.id===existing.id?{...line,quantity:line.quantity+quantity}:line):[...lines,{id:`${product.id}:${key(addons)}:${Date.now()}`,product,quantity,vendorId:activeVendor.id,vendorName:activeVendor.name,addons}];});setCartVisible(true);};
-  const placeOrder=async(notes:{vendorNotes:string;riderNotes:string})=>{
+  const placeOrder=async(inputNotes?:{vendorNotes?:string;riderNotes?:string})=>{
+    const notes={vendorNotes:inputNotes?.vendorNotes??'',riderNotes:inputNotes?.riderNotes??''};
     if(!token&&!mobileEnv.demoMode){setCartVisible(false);setScreen('profile');setNotice('Sign in to continue.');return;}
     if(!cart.length)return;
     if(!hasDeliveryCoordinates(selectedAddress)){setOpenCartAfterAddress(true);setCartVisible(false);setAddressPicker(true);setNotice('Choose a location on the map before placing your order.');return;}

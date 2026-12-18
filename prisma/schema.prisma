@@ -29,6 +29,10 @@ enum VendorStatus {
   REJECTED
   SUSPENDED
 }
+enum VendorFulfillmentMode {
+  STANDARD
+  ADMIN_ERRAND
+}
 enum OrderStatus {
   PENDING_PAYMENT
   CONFIRMED
@@ -52,6 +56,13 @@ enum DeliveryStatus {
   DELIVERED
   UNASSIGNED
   EXCEPTION
+}
+enum ErrandPurchaseStatus {
+  RESERVED
+  ISSUED
+  SETTLED
+  REFUNDED
+  RECOVERY_REQUIRED
 }
 enum ChatSender {
   CUSTOMER
@@ -224,6 +235,7 @@ model Vendor {
   longitude Decimal? @db.Decimal(9,6)
   geocodedAt DateTime?
   status VendorStatus @default(DRAFT)
+    fulfillmentMode VendorFulfillmentMode @default(STANDARD)
   isOpen Boolean @default(false)
   isDemo Boolean @default(false)
   termsAcceptedAt DateTime?
@@ -235,6 +247,7 @@ model Vendor {
   chatMessages VendorChatMessage[]
   operatingHours VendorOperatingHour[]
   @@index([status,isOpen])
+    @@index([fulfillmentMode,status,isOpen])
   @@index([geocodedAt])
 }
 
@@ -304,6 +317,7 @@ model Order {
   payments Payment[]
   delivery Delivery?
   walletTransactions WalletTransaction[]
+  errandPurchase ErrandPurchaseTransfer?
   supportTickets SupportTicket[]
   review OrderReview?
   @@index([customerId,createdAt])
@@ -342,6 +356,23 @@ model OrderStatusEvent {
   createdAt DateTime @default(now())
   order Order @relation(fields:[orderId], references:[id], onDelete:Cascade)
   @@index([orderId,createdAt])
+}
+
+model ErrandPurchaseTransfer {
+  id String @id @default(cuid())
+  orderId String @unique
+  riderId String?
+  amountMinor Int
+  status ErrandPurchaseStatus @default(RESERVED)
+  issuedAt DateTime?
+  settledAt DateTime?
+  recoveredAt DateTime?
+  recoveryNote String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  order Order @relation(fields:[orderId], references:[id], onDelete:Cascade)
+  rider RiderProfile? @relation(fields:[riderId], references:[id], onDelete:SetNull)
+  @@index([riderId,status,createdAt])
 }
 
 model OrderReview {
@@ -461,6 +492,7 @@ model RiderProfile {
   location RiderLocation?
   offers RiderOffer[]
   deliveries Delivery[]
+  errandPurchases ErrandPurchaseTransfer[]
   reviews OrderReview[]
   appeals RiderAppeal[]
   user User @relation(fields:[userId], references:[id], onDelete:Cascade)

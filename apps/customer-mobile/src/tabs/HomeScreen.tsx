@@ -18,8 +18,6 @@ type HomeListRow=
   |{key:string;type:'search'}
   |{key:string;type:'categories'}
   |{key:string;type:'sections'}
-  |{key:string;type:'popular';entry:PopularProduct}
-  |{key:'popular-error';type:'popular-error'}
   |{key:'nearby';type:'nearby'}
   |{key:string;type:'vendor';vendor:Vendor};
 type Category={name:'Restaurants'|'Groceries'|'Pharmacy'|'More';term:string;icon:'silverware-fork-knife'|'cart-outline'|'medical-bag'|'dots-horizontal'};
@@ -122,8 +120,6 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
     {key:'categories',type:'categories'},
     {key:'hero',type:'hero'},
     {key:'sections',type:'sections'},
-    ...popularProducts.slice(0,12).map(entry=>({key:`popular:${entry.vendor.id}:${entry.product.id}`,type:'popular' as const,entry})),
-    ...(popularError&&popularProducts.length?[{key:'popular-error' as const,type:'popular-error' as const}]:[]),
     {key:'nearby',type:'nearby'},
     ...vendors.map(vendor=>({key:`vendor:${vendor.id}`,type:'vendor' as const,vendor})),
   ];
@@ -204,17 +200,17 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
           <View style={s.sectionHeading}><View><Text style={s.sectionTitle}>Popular near you</Text><Text style={s.sectionSubtitle}>Dishes people are enjoying</Text></View><Pressable accessibilityRole="button" onPress={()=>onSearch()} hitSlop={8}><Text style={s.seeAll}>See all</Text></Pressable></View>
           {popularLoading&&!popularProducts.length?<ActivityIndicator color={c.primary} style={s.loader}/>
           :popularProducts.length===0?(popularError?<View style={s.inlineState}><Ionicons name="alert-circle-outline" size={19} color={c.danger}/><Text style={s.inlineStateText}>{popularError}</Text></View>
-          :<View style={s.emptyState}><View accessibilityRole="image" accessibilityLabel="Empty basket illustration" style={s.emptyBasket}><EmptyBasketIllustration primary={c.primary} accent={c.accent}/></View><Text style={s.stateTitle}>No popular dishes yet</Text><Text style={s.stateText}>Dishes will appear here as nearby kitchens add their menus.</Text></View>):null}
+          :<View style={s.emptyState}><View accessibilityRole="image" accessibilityLabel="Empty basket illustration" style={s.emptyBasket}><EmptyBasketIllustration primary={c.primary} accent={c.accent}/></View><Text style={s.stateTitle}>No popular dishes yet</Text><Text style={s.stateText}>Dishes will appear here as nearby kitchens add their menus.</Text></View>)
+          :<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.popularList}>
+            {popularProducts.slice(0,12).map(entry=><Pressable key={`${entry.vendor.id}:${entry.product.id}`} accessibilityRole="button" accessibilityHint={`Browse ${entry.vendor.name}'s menu`} onPress={()=>onOpen(entry.vendor)} style={s.popularCard}>
+              <SafeItemImage productImage={entry.product.imageUrl} storeImage={entry.vendor.image} style={s.popularImage} fallbackStyle={s.popularFallback} iconColor={c.primary} iconSize={24}/>
+              <View style={s.popularDetails}><Text numberOfLines={2} style={s.popularName}>{entry.product.name}</Text><Text numberOfLines={1} style={s.popularVendor}>{entry.vendor.name}</Text><Text style={s.popularPrice}>{money(entry.product.priceMinor)}</Text></View>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Choose ${entry.product.name}`} onPress={event=>{event.stopPropagation();onOpenProduct(entry.vendor,entry.product.id);}} style={s.popularAdd}><Ionicons name="add" size={17} color={c.onPrimary}/></Pressable>
+            </Pressable>)}
+          </ScrollView>}
+          {popularError&&popularProducts.length>0?<Text style={s.softError}>{popularError}</Text>:null}
         </View>
       </>;
-
-      if(item.type==='popular')return <Pressable accessibilityRole="button" accessibilityHint={`Browse ${item.entry.vendor.name}'s menu`} onPress={()=>onOpen(item.entry.vendor)} style={s.popularCard}>
-        <SafeItemImage productImage={item.entry.product.imageUrl} storeImage={item.entry.vendor.image} style={s.popularImage} fallbackStyle={s.popularFallback} iconColor={c.primary} iconSize={24}/>
-        <View style={s.popularDetails}><Text numberOfLines={1} style={s.popularName}>{item.entry.product.name}</Text><Text numberOfLines={1} style={s.popularVendor}>{item.entry.vendor.name}</Text><Text style={s.popularPrice}>{money(item.entry.product.priceMinor)}</Text></View>
-        <Pressable accessibilityRole="button" accessibilityLabel={`Choose ${item.entry.product.name}`} onPress={event=>{event.stopPropagation();onOpenProduct(item.entry.vendor,item.entry.product.id);}} style={s.popularAdd}><Ionicons name="add" size={16} color={c.onPrimary}/></Pressable>
-      </Pressable>;
-
-      if(item.type==='popular-error')return <Text style={s.softError}>{popularError}</Text>;
 
       if(item.type==='nearby')return <>
         <View style={s.sectionHeadingList}><View><Text style={s.sectionTitle}>All nearby places</Text><Text style={s.sectionSubtitle}>Browse what’s open around you</Text></View><Text style={s.count}>{vendors.length} places</Text></View>
@@ -305,9 +301,10 @@ const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   ratingText:{fontSize:10,fontWeight:'800',color:c.ink},
   meta:{fontSize:10,lineHeight:15,color:c.muted,marginTop:4},
   deliveryMeta:{fontSize:10,lineHeight:15,fontWeight:'700',color:c.primary,marginTop:5},
-  popularCard:{minHeight:82,flexDirection:'row',alignItems:'center',gap:10,overflow:'hidden',marginHorizontal:customerSpace.lg,marginBottom:0,paddingVertical:8,borderBottomWidth:1,borderBottomColor:c.border,backgroundColor:c.surface},
-  popularImage:{width:56,height:56,borderRadius:customerRadius.sm,backgroundColor:c.surfaceAlt},
-  popularFallback:{width:56,height:56,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.sm,backgroundColor:c.primarySoft},
+  popularList:{paddingHorizontal:customerSpace.lg,paddingBottom:2,gap:10},
+  popularCard:{width:268,minHeight:108,flexDirection:'row',alignItems:'center',gap:10,overflow:'hidden',padding:10,borderWidth:1,borderColor:c.border,borderRadius:customerRadius.md,backgroundColor:c.surface},
+  popularImage:{width:78,height:86,borderRadius:customerRadius.sm,backgroundColor:c.surfaceAlt},
+  popularFallback:{width:78,height:86,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.sm,backgroundColor:c.primarySoft},
   popularDetails:{flex:1,minWidth:0,paddingVertical:5},
   popularName:{fontSize:13,lineHeight:17,fontWeight:'800',color:c.ink},
   popularVendor:{fontSize:11,lineHeight:15,color:c.muted,marginTop:3},

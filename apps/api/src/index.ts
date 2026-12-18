@@ -6,7 +6,7 @@ if(envFile)dotenv.config({path:envFile});
 import cors from 'cors';
 import express, { type Request } from 'express';
 import helmet from 'helmet';
-import { PrismaClient, Role, VendorStatus, OrderStatus, DeliveryStatus, ChatSender, RiderOfferStatus, SupportTicketCategory, SupportTicketStatus, Prisma } from '@prisma/client';
+import { PrismaClient, Role, VendorStatus, OrderStatus, DeliveryStatus, ChatSender, RiderOfferStatus, SupportTicketCategory, SupportTicketStatus, ErrandPurchaseStatus, Prisma } from '@prisma/client';
 import { createCipheriv, createHash, randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { calculateDeliveryFeeMinor, calculateOrderAmounts, canCustomerCancelOrder, canVendorTransition, DEFAULT_PAYMENT_FEE_SETTINGS, resolvePaymentFeeSettings } from './order-rules.js';
@@ -453,6 +453,22 @@ async function settleVendorTransfer(reference:string,event:'transfer.success'|'t
     await tx.walletTransaction.create({data:{walletId:transaction.walletId,userId:transaction.userId,type:'WITHDRAWAL_REVERSAL',direction:'CREDIT',status:'SUCCEEDED',amountMinor:transaction.amountMinor,balanceAfter:wallet.balanceMinor,reference:reversalReference,metadata:{withdrawalReference:reference,providerEvent:event}}});
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
 }
+async function confirmPaidOrderInTx(tx:Prisma.TransactionClient,orderId:string,actorId:string) {
+  const order=await tx.order.findUniqueOrThrow({where:{id:orderId},select:{id:true,status:true,subtotalMinor:true,isDemo:true,vendor:{select:{fulfillmentMode:true}}}});
+  const errand=order.vendor.fulfillmentMode==='ADMIN_ERRAND';
+  const nextStatus=errand?OrderStatus.READY_FOR_PICKUP:OrderStatus.CONFIRMED;
+  if(order.status===OrderStatus.PENDING_PAYMENT||order.status===OrderStatus.PAYMENT_FAILED){
+    const changed=await tx.order.updateMany({where:{id:orderId,status:{in:[OrderStatus.PENDING_PAYMENT,OrderStatus.PAYMENT_FAILED]}},data:{status:nextStatus}});
+    if(changed.count)await tx.orderStatusEvent.create({data:{orderId,status:nextStatus,actorId,note:errand?'Payment confirmed; restaurant errand ready for rider dispatch':'Payment confirmed'}});
+  } else if(order.status!==nextStatus&&!(errand&&order.status===OrderStatus.RIDER_ASSIGNED)) {
+    throw new Error('ORDER_PAYMENT_STATE_CONFLICT');
+  }
+  if(errand&&!order.isDemo){
+    await tx.delivery.upsert({where:{orderId},create:{orderId,status:DeliveryStatus.UNASSIGNED},update:{}});
+    await tx.errandPurchaseTransfer.upsert({where:{orderId},create:{orderId,amountMinor:order.subtotalMinor,status:ErrandPurchaseStatus.RESERVED},update:{}});
+  }
+  return {status:nextStatus,errand};
+}
 async function debitWalletForOrder(userId:string,orderId:string,amountMinor:number) {
   return prisma.$transaction(async tx=>{
     const existing=await tx.walletTransaction.findFirst({where:{userId,orderId,type:'ORDER_PAYMENT'},select:{id:true}});if(existing)return {paid:false,replayed:true};
@@ -461,11 +477,9 @@ async function debitWalletForOrder(userId:string,orderId:string,amountMinor:numb
     if(debited.count!==1) return {paid:false,replayed:false};
     const updated=await tx.wallet.findUniqueOrThrow({where:{id:wallet.id},select:{balanceMinor:true}});
     await tx.walletTransaction.create({data:{walletId:wallet.id,userId,type:'ORDER_PAYMENT',direction:'DEBIT',amountMinor,balanceAfter:updated.balanceMinor,reference:`wallet_order_${orderId}`,orderId}});
-    const changed=await tx.order.updateMany({where:{id:orderId,customerId:userId,status:{in:[OrderStatus.PENDING_PAYMENT,OrderStatus.PAYMENT_FAILED]}},data:{status:OrderStatus.CONFIRMED}});
-    if(changed.count!==1) throw new Error('ORDER_PAYMENT_STATE_CONFLICT');
-    await tx.orderStatusEvent.create({data:{orderId,status:OrderStatus.CONFIRMED,actorId:userId,note:'Wallet payment confirmed'}});
+    const confirmation=await confirmPaidOrderInTx(tx,orderId,userId);
     await tx.payment.create({data:{orderId,amountMinor,status:'SUCCEEDED',provider:'wallet',providerReference:`wallet_order_${orderId}`}});
-    return {paid:true,balanceMinor:updated.balanceMinor};
+    return {paid:true,balanceMinor:updated.balanceMinor,status:confirmation.status,errand:confirmation.errand};
   },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
 }
 
@@ -1246,7 +1260,7 @@ app.get('/api/v1/rider/offers',requireUser,requireRole(Role.RIDER),async(req:Aut
     if(!rider||rider.status!==VendorStatus.APPROVED)return res.status(403).json({error:{code:'RIDER_NOT_APPROVED',message:'An approved, active rider profile is required.'}});
     if(await cancellationCount(req.auth!.userId)>=cancellationLimits.RIDER)return res.status(429).json({error:{code:'DAILY_CANCELLATION_LIMIT',message:'You reached today’s cancellation limit and cannot receive more delivery offers until tomorrow.'}});
     const offers=await prisma.riderOffer.findMany({where:{riderId:rider.id,status:RiderOfferStatus.PENDING,expiresAt:{gt:new Date()}},include:{delivery:{include:{order:{include:{vendor:true,address:{select:{city:true}},items:true}}}}},orderBy:{createdAt:'asc'},take:20});
-    const data=offers.map(offer=>{const order=offer.delivery.order;const pickup=order.vendor.latitude!==null&&order.vendor.longitude!==null&&rider.location?distanceKm(Number(rider.location.latitude),Number(rider.location.longitude),Number(order.vendor.latitude),Number(order.vendor.longitude)):null;const pickupDistanceKm=offer.pickupDistanceMeters===null?pickup:Number(offer.pickupDistanceMeters/1000);return{id:offer.id,deliveryId:offer.deliveryId,orderId:order.id,displayNumber:order.displayNumber,expiresAt:offer.expiresAt,pickupDistanceKm:pickupDistanceKm===null?null:Number(pickupDistanceKm.toFixed(1)),deliveryFeeMinor:order.deliveryFeeMinor,deliveryDistanceMeters:order.deliveryDistanceMeters,vendor:{name:order.vendor.name,address:order.vendor.address},dropoffCity:order.address?.city??'Delivery area',itemCount:order.items.reduce((count,item)=>count+item.quantity,0),totalMinor:order.totalMinor};});
+    const data=offers.map(offer=>{const order=offer.delivery.order;const pickup=order.vendor.latitude!==null&&order.vendor.longitude!==null&&rider.location?distanceKm(Number(rider.location.latitude),Number(rider.location.longitude),Number(order.vendor.latitude),Number(order.vendor.longitude)):null;const pickupDistanceKm=offer.pickupDistanceMeters===null?pickup:Number(offer.pickupDistanceMeters/1000);const adminErrand=order.vendor.fulfillmentMode==='ADMIN_ERRAND';return{id:offer.id,deliveryId:offer.deliveryId,orderId:order.id,displayNumber:order.displayNumber,expiresAt:offer.expiresAt,pickupDistanceKm:pickupDistanceKm===null?null:Number(pickupDistanceKm.toFixed(1)),deliveryFeeMinor:order.deliveryFeeMinor,deliveryDistanceMeters:order.deliveryDistanceMeters,fulfillmentMode:order.vendor.fulfillmentMode,purchaseAmountMinor:adminErrand?order.subtotalMinor:null,vendor:{name:order.vendor.name,address:order.vendor.address},dropoffCity:order.address?.city??'Delivery area',items:order.items.map(item=>({name:item.nameSnapshot,quantity:item.quantity})),itemCount:order.items.reduce((count,item)=>count+item.quantity,0),totalMinor:order.totalMinor};});
     return res.json({data});
   }catch(error){return next(error);}
 });
@@ -1271,14 +1285,20 @@ app.post('/api/v1/rider/offers/:offerId/accept',requireUser,requireRole(Role.RID
       const accepted=await tx.riderOffer.updateMany({where:{id:offer.id,status:RiderOfferStatus.PENDING,expiresAt:{gt:new Date()}},data:{status:RiderOfferStatus.ACCEPTED}});
       if(accepted.count!==1)throw new Error('OFFER_EXPIRED');
       await tx.riderOffer.updateMany({where:{status:RiderOfferStatus.PENDING,OR:[{deliveryId:offer.deliveryId,id:{not:offer.id}},{riderId:rider.id}]},data:{status:RiderOfferStatus.EXPIRED}});
-      const related=await tx.delivery.findUniqueOrThrow({where:{id:offer.deliveryId},include:{order:true}});
+      const related=await tx.delivery.findUniqueOrThrow({where:{id:offer.deliveryId},include:{order:{include:{vendor:{select:{fulfillmentMode:true}},errandPurchase:true}}}});
       const changed=await tx.order.updateMany({where:{id:related.orderId,status:OrderStatus.READY_FOR_PICKUP},data:{status:OrderStatus.RIDER_ASSIGNED}});if(changed.count!==1)throw new Error('ORDER_STATE_CONFLICT');
       await tx.orderStatusEvent.create({data:{orderId:related.orderId,status:OrderStatus.RIDER_ASSIGNED,actorId:req.auth!.userId}});
+      if(related.order.vendor.fulfillmentMode==='ADMIN_ERRAND'){
+        if(!related.order.errandPurchase)throw new Error('ERRAND_PURCHASE_NOT_RESERVED');
+        const issued=await tx.errandPurchaseTransfer.updateMany({where:{orderId:related.orderId,status:ErrandPurchaseStatus.RESERVED},data:{riderId:rider.id,status:ErrandPurchaseStatus.ISSUED,issuedAt:new Date()}});
+        if(issued.count!==1)throw new Error('ERRAND_PURCHASE_NOT_RESERVED');
+      }
       return tx.delivery.findUnique({where:{id:offer.deliveryId},include:{order:{select:{id:true,status:true}},assignedRider:{include:{user:{select:{name:true}}}}}});
     },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
     if(delivery){
       emitOrderStatusNotification(delivery.order.id,OrderStatus.RIDER_ASSIGNED);
-      return res.json({data:{...delivery,pickupCode:vendorPickupOtp(delivery.id,rider.id)}});
+      const fulfillment=await prisma.order.findUniqueOrThrow({where:{id:delivery.order.id},select:{vendor:{select:{fulfillmentMode:true}},errandPurchase:{select:{amountMinor:true,status:true}}}});
+      return res.json({data:{...delivery,pickupCode:fulfillment.vendor.fulfillmentMode==='ADMIN_ERRAND'?null:vendorPickupOtp(delivery.id,rider.id),fulfillmentMode:fulfillment.vendor.fulfillmentMode,purchaseTransfer:fulfillment.errandPurchase}});
     }
     return res.json({data:delivery});
   }catch(error){if(error instanceof Error&&error.message==='ACTIVE_DELIVERY_LIMIT')return res.status(409).json({error:{code:error.message,message:'You can have up to five active deliveries at a time.'}});if(error instanceof Error&&error.message==='ROUTE_NOT_COMPATIBLE')return res.status(409).json({error:{code:error.message,message:'This order does not follow the same route as your active deliveries.'}});if(error instanceof Error&&['OFFER_ALREADY_ASSIGNED','OFFER_EXPIRED','ORDER_STATE_CONFLICT'].includes(error.message))return res.status(409).json({error:{code:error.message,message:'The offer is no longer available. Refresh your offers.'}});if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2034')return res.status(409).json({error:{code:'DELIVERY_ASSIGNMENT_CONFLICT',message:'Your active delivery route changed. Refresh your offers before accepting another order.'}});return next(error);}
@@ -1293,7 +1313,7 @@ app.post('/api/v1/rider/offers/:offerId/reject',requireUser,requireRole(Role.RID
   }catch(error){return next(error);}
 });
 app.get('/api/v1/rider/deliveries',requireUser,requireRole(Role.RIDER),async(req:AuthRequest,res,next)=>{
-  try{const rider=await prisma.riderProfile.findUnique({where:{userId:req.auth!.userId}});if(!rider||rider.status!==VendorStatus.APPROVED)return res.status(403).json({error:{code:'RIDER_NOT_APPROVED',message:'An approved rider profile is required.'}});const rows=await prisma.delivery.findMany({where:{assignedRiderId:rider.id},orderBy:{createdAt:'desc'},take:50,include:{order:{select:{id:true,displayNumber:true,status:true,subtotalMinor:true,deliveryFeeMinor:true,serviceFeeMinor:true,deliveryDistanceMeters:true,totalMinor:true,deliveryNotes:true,vendor:{select:{id:true,publicId:true,name:true,address:true,latitude:true,longitude:true}},customer:{select:{publicId:true,name:true,phone:true}},address:{select:{label:true,line1:true,city:true,latitude:true,longitude:true}},items:{select:{id:true,nameSnapshot:true,quantity:true,unitPriceMinor:true,addons:true}}}}}});const hasProofSecret=Boolean(deliveryProofSecret());const data=rows.map(({order,...delivery})=>({...delivery,pickupCode:hasProofSecret&&delivery.status===DeliveryStatus.ASSIGNED&&delivery.assignedRiderId?vendorPickupOtp(delivery.id,delivery.assignedRiderId):null,order:{...order,customer:riderChatCustomer(delivery.status,order.customer)}}));return res.json({data});}catch(error){return next(error);}
+  try{const rider=await prisma.riderProfile.findUnique({where:{userId:req.auth!.userId}});if(!rider||rider.status!==VendorStatus.APPROVED)return res.status(403).json({error:{code:'RIDER_NOT_APPROVED',message:'An approved rider profile is required.'}});const rows=await prisma.delivery.findMany({where:{assignedRiderId:rider.id},orderBy:{createdAt:'desc'},take:50,include:{order:{select:{id:true,displayNumber:true,status:true,subtotalMinor:true,deliveryFeeMinor:true,serviceFeeMinor:true,deliveryDistanceMeters:true,totalMinor:true,deliveryNotes:true,errandPurchase:true,vendor:{select:{id:true,publicId:true,name:true,address:true,latitude:true,longitude:true,fulfillmentMode:true}},customer:{select:{publicId:true,name:true,phone:true}},address:{select:{label:true,line1:true,city:true,latitude:true,longitude:true}},items:{select:{id:true,nameSnapshot:true,quantity:true,unitPriceMinor:true,addons:true}}}}}});const hasProofSecret=Boolean(deliveryProofSecret());const data=rows.map(({order,...delivery})=>({...delivery,pickupCode:hasProofSecret&&order.vendor.fulfillmentMode!=='ADMIN_ERRAND'&&delivery.status===DeliveryStatus.ASSIGNED&&delivery.assignedRiderId?vendorPickupOtp(delivery.id,delivery.assignedRiderId):null,fulfillmentMode:order.vendor.fulfillmentMode,purchaseTransfer:order.errandPurchase,order:{...order,customer:riderChatCustomer(delivery.status,order.customer)}}));return res.json({data});}catch(error){return next(error);}
 });
 app.get('/api/v1/rider/cancelled-orders',requireUser,requireRole(Role.RIDER),async(req:AuthRequest,res,next)=>{
   try{const events=await prisma.orderStatusEvent.findMany({where:{actorId:req.auth!.userId,status:OrderStatus.CANCELLED,order:{is:{delivery:{isNot:null}}}},orderBy:{createdAt:'desc'},take:100,distinct:['orderId'],include:{order:{select:{id:true,displayNumber:true,createdAt:true,vendor:{select:{name:true}}}}}});return res.json({data:events.map(event=>({id:event.orderId,displayNumber:event.order.displayNumber,createdAt:event.createdAt,vendorName:event.order.vendor.name,note:event.note}))});}catch(error){return next(error);}
@@ -1341,6 +1361,26 @@ app.get('/api/v1/orders/:orderId/tracking/route',requireUser,requireRole(Role.CU
     return next(error);
   }
 });
+app.post('/api/v1/rider/deliveries/:deliveryId/pickup',requireUser,requireRole(Role.RIDER),async(req:AuthRequest,res,next)=>{
+  try{
+    const rider=await prisma.riderProfile.findUnique({where:{userId:req.auth!.userId}});
+    if(!rider||rider.status!==VendorStatus.APPROVED)return res.status(403).json({error:{code:'RIDER_NOT_APPROVED',message:'An approved rider profile is required.'}});
+    const delivery=await prisma.delivery.findFirst({where:{id:routeParam(req,'deliveryId'),assignedRiderId:rider.id},include:{order:{select:{id:true,status:true,vendor:{select:{fulfillmentMode:true}},errandPurchase:true}}}});
+    if(!delivery||delivery.order.vendor.fulfillmentMode!=='ADMIN_ERRAND')return res.status(404).json({error:{code:'ERRAND_DELIVERY_NOT_FOUND',message:'This assigned restaurant errand was not found.'}});
+    if(delivery.status===DeliveryStatus.PICKED_UP)return res.json({data:{deliveryId:delivery.id,status:DeliveryStatus.PICKED_UP,replayed:true}});
+    if(delivery.status!==DeliveryStatus.ASSIGNED||delivery.order.errandPurchase?.status!==ErrandPurchaseStatus.ISSUED||delivery.order.errandPurchase.riderId!==rider.id)return res.status(409).json({error:{code:'INVALID_ERRAND_PICKUP_STATE',message:'This errand is not assigned with an active purchase amount.'}});
+    await prisma.$transaction(async tx=>{
+      const changed=await tx.delivery.updateMany({where:{id:delivery.id,assignedRiderId:rider.id,status:DeliveryStatus.ASSIGNED},data:{status:DeliveryStatus.PICKED_UP,pickedUpAt:new Date()}});
+      if(!changed.count)throw new Error('DELIVERY_STATE_CONFLICT');
+      const orderChanged=await tx.order.updateMany({where:{id:delivery.order.id,status:OrderStatus.RIDER_ASSIGNED},data:{status:OrderStatus.PICKED_UP}});
+      if(!orderChanged.count)throw new Error('DELIVERY_STATE_CONFLICT');
+      await tx.orderStatusEvent.create({data:{orderId:delivery.order.id,status:OrderStatus.PICKED_UP,actorId:req.auth!.userId,note:'Rider confirmed restaurant purchase and collection; no vendor pickup code used'}});
+    },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
+    emitOrderStatusNotification(delivery.order.id,OrderStatus.PICKED_UP);
+    return res.json({data:{deliveryId:delivery.id,status:DeliveryStatus.PICKED_UP,verified:true}});
+  }catch(error){if(error instanceof Error&&error.message==='DELIVERY_STATE_CONFLICT')return res.status(409).json({error:{code:'DELIVERY_STATE_CONFLICT',message:'The delivery status changed. Refresh and try again.'}});return next(error);}
+});
+
 app.post('/api/v1/rider/deliveries/:deliveryId/complete',requireUser,requireRole(Role.RIDER),async(req:AuthRequest,res,next)=>{
   const input=z.object({code:z.string().regex(/^\d{6}$/)}).safeParse(req.body);if(!input.success)return res.status(400).json({error:{code:'INVALID_DELIVERY_CODE',message:'Enter the 6 digit code from the customer.'}});
   try{
@@ -1361,9 +1401,13 @@ app.post('/api/v1/rider/deliveries/:deliveryId/complete',requireUser,requireRole
       if(!changed.count)throw new Error('DELIVERY_STATE_CONFLICT');
       await tx.order.update({where:{id:delivery.orderId},data:{status:OrderStatus.DELIVERED}});
       await tx.orderStatusEvent.create({data:{orderId:delivery.orderId,status:OrderStatus.DELIVERED,actorId:req.auth!.userId}});
-      const order=await tx.order.findUniqueOrThrow({where:{id:delivery.orderId},select:{id:true,subtotalMinor:true,deliveryFeeMinor:true,deliveryDistanceMeters:true,isDemo:true,vendor:{select:{ownerId:true}}}});
+      const order=await tx.order.findUniqueOrThrow({where:{id:delivery.orderId},select:{id:true,subtotalMinor:true,deliveryFeeMinor:true,deliveryDistanceMeters:true,isDemo:true,vendor:{select:{ownerId:true,fulfillmentMode:true}}}});
+      if(order.vendor.fulfillmentMode==='ADMIN_ERRAND'){
+        const settled=await tx.errandPurchaseTransfer.updateMany({where:{orderId:order.id,riderId:rider.id,status:ErrandPurchaseStatus.ISSUED},data:{status:ErrandPurchaseStatus.SETTLED,settledAt:new Date()}});
+        if(settled.count!==1)throw new Error('ERRAND_PURCHASE_STATE_CONFLICT');
+      }
       if(!order.isDemo){
-        if(order.subtotalMinor>0)await creditWalletInTx(tx,{userId:order.vendor.ownerId,role:Role.VENDOR,amountMinor:order.subtotalMinor,reference:`vendor_sale_${order.id}`,type:'ORDER_EARNING',orderId:order.id,metadata:{basis:'delivered_item_subtotal'}});
+        if(order.vendor.fulfillmentMode!=='ADMIN_ERRAND'&&order.subtotalMinor>0)await creditWalletInTx(tx,{userId:order.vendor.ownerId,role:Role.VENDOR,amountMinor:order.subtotalMinor,reference:`vendor_sale_${order.id}`,type:'ORDER_EARNING',orderId:order.id,metadata:{basis:'delivered_item_subtotal'}});
         if(order.deliveryFeeMinor>0)await creditWalletInTx(tx,{userId:rider.userId,role:Role.RIDER,amountMinor:order.deliveryFeeMinor,reference:`rider_delivery_${order.id}`,type:'DELIVERY_EARNING',orderId:order.id,metadata:{basis:'delivered_delivery_fee',distanceMeters:order.deliveryDistanceMeters}});
       }
     },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
@@ -1372,6 +1416,7 @@ app.post('/api/v1/rider/deliveries/:deliveryId/complete',requireUser,requireRole
     return res.json({data:{id:delivery.id,status:DeliveryStatus.DELIVERED}});
   }catch(error){
     if(error instanceof Error&&error.message==='DELIVERY_STATE_CONFLICT')return res.status(409).json({error:{code:error.message,message:'The delivery status changed. Refresh and try again.'}});
+    if(error instanceof Error&&error.message==='ERRAND_PURCHASE_STATE_CONFLICT')return res.status(409).json({error:{code:error.message,message:'The errand purchase transfer is not assigned to this rider or is already settled.'}});
     if(error instanceof Error&&error.message.includes('DELIVERY_OTP_SECRET'))return res.status(503).json({error:{code:'DELIVERY_PROOF_UNAVAILABLE',message:'Delivery proof is not configured.'}});
     return next(error);
   }
@@ -1494,7 +1539,7 @@ app.get('/api/v1/vendors',optionalUser,async (req:AuthRequest,res,next) => {
       if(input.data.category)where.products={some:{...availableProducts,category:{contains:input.data.category,mode:'insensitive'}}};
       return where;
     };
-    const select={id:true,name:true,description:true,address:true,logoUrl:true,coverImageUrl:true,isOpen:true,isDemo:true,latitude:true,longitude:true,products:{where:{available:true},select:{category:true,imageUrl:true},take:1}} as const;
+    const select={id:true,name:true,description:true,address:true,logoUrl:true,coverImageUrl:true,isOpen:true,isDemo:true,fulfillmentMode:true,latitude:true,longitude:true,products:{where:{available:true},select:{category:true,imageUrl:true},take:1}} as const;
     const source = catalogSource(req.auth?.demoAccess===true);
     const [rows, paymentSettings] = await Promise.all([
       source==='database'?prisma.vendor.findMany({where:buildWhere(false),orderBy:{name:'asc'},take:50,select}):prisma.vendor.findMany({where:buildWhere(true),orderBy:{name:'asc'},take:50,select}),
@@ -1506,7 +1551,7 @@ app.get('/api/v1/vendors',optionalUser,async (req:AuthRequest,res,next) => {
       const vLng=v.longitude===null?null:Number(v.longitude);
       const estimatedMeters=hasOrigin&&vLat!==null&&vLng!==null?Math.round(distanceKm(input.data.latitude!,input.data.longitude!,vLat,vLng)*1000):null;
       const feeMinor=estimatedMeters===null?paymentSettings.baseDeliveryFeeMinor:calculateDeliveryFeeMinor(estimatedMeters,paymentSettings);
-      return {id:v.id,name:v.name,description:v.description,cuisine:v.products[0]?.category??'Local store',neighborhood:v.address,eta:'Estimate at checkout',fee:Math.round(feeMinor/100),rating:null,image:v.coverImageUrl??v.logoUrl??v.products[0]?.imageUrl??'',open:v.isOpen,demo:v.isDemo,latitude:vLat,longitude:vLng};
+      return {id:v.id,name:v.name,description:v.description,cuisine:v.products[0]?.category??'Local store',neighborhood:v.address,eta:'Estimate at checkout',fee:Math.round(feeMinor/100),rating:null,image:v.coverImageUrl??v.logoUrl??v.products[0]?.imageUrl??'',open:v.isOpen,demo:v.isDemo,fulfillmentMode:v.fulfillmentMode,latitude:vLat,longitude:vLng};
     });
     return res.json({data,meta:{source,total:data.length}});
   } catch(error) { return next(error); }
@@ -1642,8 +1687,10 @@ app.post('/api/v1/orders/:orderId/pay',requireUser,requireRole(Role.CUSTOMER),as
         const wallet=await ensureWallet(req.auth!.userId,Role.CUSTOMER);
         return res.status(409).json({error:{code:'INSUFFICIENT_WALLET_BALANCE',message:'Your wallet balance is too low for this order.',details:{balanceMinor:wallet.balanceMinor,shortfallMinor:Math.max(0,order.totalMinor-wallet.balanceMinor)}}});
       }
-      emitOrderStatusNotification(order.id,OrderStatus.CONFIRMED);
-      return res.json({data:{orderId:order.id,status:OrderStatus.CONFIRMED,method:'wallet',balanceMinor:result.balanceMinor}});
+      const updated=await prisma.order.findUniqueOrThrow({where:{id:order.id},select:{status:true,vendor:{select:{fulfillmentMode:true}}}});
+      if(updated.vendor.fulfillmentMode==='ADMIN_ERRAND')await dispatchWaitingDeliveries();
+      emitOrderStatusNotification(order.id,updated.status);
+      return res.json({data:{orderId:order.id,status:updated.status,method:'wallet',balanceMinor:result.balanceMinor}});
     }
     if(!order.customer.email)return res.status(409).json({error:{code:'EMAIL_REQUIRED',message:'Add an email address before paying with Paystack.'}});
     const reference=`order_${order.id}_${randomBytes(10).toString('hex')}`;
@@ -1671,17 +1718,14 @@ app.post('/api/v1/orders/:orderId/pay/verify',requireUser,requireRole(Role.CUSTO
     if(verified.status!=='success')return res.status(202).json({data:{orderId:order.id,status:verified.status,confirmed:false}});
     if(verified.reference!==input.data.reference||verified.amountMinor!==order.totalMinor||verified.metadata.purpose!=='order_payment'||verified.metadata.orderId!==order.id||verified.metadata.userId!==req.auth!.userId)return res.status(409).json({error:{code:'PAYMENT_MISMATCH',message:'Paystack could not verify this payment for the order.'}});
     const confirmed=await prisma.$transaction(async tx=>{
-      const changed=await tx.order.updateMany({where:{id:order.id,customerId:req.auth!.userId,status:{in:[OrderStatus.PENDING_PAYMENT,OrderStatus.PAYMENT_FAILED]}},data:{status:OrderStatus.CONFIRMED}});
-      if(changed.count)await tx.orderStatusEvent.create({data:{orderId:order.id,status:OrderStatus.CONFIRMED,actorId:req.auth!.userId,note:'Paystack payment verified'}});
-      else{
-        const current=await tx.order.findUnique({where:{id:order.id},select:{status:true}});
-        if(current?.status!==OrderStatus.CONFIRMED)throw new Error('ORDER_STATE_CHANGED');
-      }
+      const orderOwner=await tx.order.findFirst({where:{id:order.id,customerId:req.auth!.userId},select:{id:true}});if(!orderOwner)throw new Error('ORDER_STATE_CHANGED');
+      const result=await confirmPaidOrderInTx(tx,order.id,req.auth!.userId);
       await tx.payment.update({where:{id:payment.id},data:{status:'SUCCEEDED'}});
-      return changed.count>0;
+      return result;
     },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
-    if(confirmed)emitOrderStatusNotification(order.id,OrderStatus.CONFIRMED);
-    return res.json({data:{orderId:order.id,status:OrderStatus.CONFIRMED,confirmed:true}});
+    if(confirmed.errand)await dispatchWaitingDeliveries();
+    emitOrderStatusNotification(order.id,confirmed.status);
+    return res.json({data:{orderId:order.id,status:confirmed.status,confirmed:true}});
   }catch(error){
     if(error instanceof PaystackError)return res.status(503).json({error:{code:'PAYSTACK_UNAVAILABLE',message:error.message}});
     if(error instanceof Error&&error.message==='ORDER_STATE_CHANGED')return res.status(409).json({error:{code:'ORDER_NOT_PAYABLE',message:'This order can no longer be paid.'}});
@@ -1956,13 +2000,12 @@ app.post(['/webhooks/paystack','/api/v1/webhooks/paystack'],async(req:RawRequest
         const outcome=await prisma.$transaction(async tx=>{
           const payment=await tx.payment.findUnique({where:{providerReference:verified.reference}});
           if(!payment||payment.orderId!==orderId||payment.amountMinor!==verified.amountMinor)throw new PaystackError('Payment reference does not match its order.');
-          const order=await tx.order.findUnique({where:{id:orderId},select:{id:true,customerId:true,status:true}});
+          const order=await tx.order.findUnique({where:{id:orderId},select:{id:true,customerId:true,status:true,vendor:{select:{fulfillmentMode:true}}}});
           if(!order||order.customerId!==userId)throw new PaystackError('Order does not belong to payment user.');
           if(shouldAllowOrderPayment(order.status)){
-            const changed=await tx.order.updateMany({where:{id:orderId,customerId:userId,status:{in:[OrderStatus.PENDING_PAYMENT,OrderStatus.PAYMENT_FAILED]}},data:{status:OrderStatus.CONFIRMED}});
-            if(changed.count)await tx.orderStatusEvent.create({data:{orderId,status:OrderStatus.CONFIRMED,actorId:userId,note:'Paystack payment verified'}});
+            const confirmation=await confirmPaidOrderInTx(tx,orderId,userId);
             await tx.payment.update({where:{id:payment.id},data:{status:'SUCCEEDED'}});
-            return {action:changed.count>0?'confirmed':'noop',paymentId:payment.id} as const;
+            return {action:'confirmed',paymentId:payment.id,status:confirmation.status,errand:confirmation.errand} as const;
           }
           if(isCancelledOrRefundOrderStatus(order.status)){
             if(payment.status==='REFUNDED')return {action:'noop',paymentId:payment.id} as const;
@@ -1976,7 +2019,10 @@ app.post(['/webhooks/paystack','/api/v1/webhooks/paystack'],async(req:RawRequest
           await tx.payment.update({where:{id:payment.id},data:{status:'SUCCEEDED'}});
           return {action:'noop',paymentId:payment.id} as const;
         },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
-        if(outcome.action==='confirmed')emitOrderStatusNotification(orderId,OrderStatus.CONFIRMED);
+        if(outcome.action==='confirmed'){
+          if(outcome.errand)await dispatchWaitingDeliveries();
+          emitOrderStatusNotification(orderId,outcome.status);
+        }
         if(outcome.action==='refund'){
           emitOrderStatusNotification(orderId,OrderStatus.REFUND_PENDING);
           await initiatePaystackRefundForOrder({orderId,paymentId:outcome.paymentId,providerReference:verified.reference,amountMinor:verified.amountMinor,actorId:userId,reason:'Automatic refund for cancelled order'});
@@ -2006,7 +2052,7 @@ async function cancelOrderForRole(orderId:string,userId:string,role:Cancellation
   if(role==='VENDOR'&&!owner)throw Object.assign(new Error('An approved vendor account is required.'),{status:403,code:'VENDOR_NOT_APPROVED'});
   const rider=role==='RIDER'?await prisma.riderProfile.findUnique({where:{userId}}):null;
   if(role==='RIDER'&&(!rider||rider.status!==VendorStatus.APPROVED))throw Object.assign(new Error('An approved rider account is required.'),{status:403,code:'RIDER_NOT_APPROVED'});
-  const order=await prisma.order.findFirst({where:{...(role==='RIDER'?{delivery:{is:{id:orderId,assignedRiderId:rider!.id}}}:{id:orderId}),...(role==='CUSTOMER'?{customerId:userId}:{}),...(owner?{vendorId:owner.id}:{})},include:{items:{select:{productId:true,quantity:true}},delivery:{select:{id:true,status:true,assignedRiderId:true,assignedRider:{select:{userId:true}}}}}});
+  const order=await prisma.order.findFirst({where:{...(role==='RIDER'?{delivery:{is:{id:orderId,assignedRiderId:rider!.id}}}:{id:orderId}),...(role==='CUSTOMER'?{customerId:userId}:{}),...(owner?{vendorId:owner.id}:{})},include:{items:{select:{productId:true,quantity:true}},vendor:{select:{fulfillmentMode:true}},errandPurchase:true,delivery:{select:{id:true,status:true,assignedRiderId:true,assignedRider:{select:{userId:true}}}}}});
   if(!order)throw Object.assign(new Error('This order was not found or is not assigned to you.'),{status:404,code:'ORDER_NOT_FOUND'});
   const cancellableStatuses:OrderStatus[]=[OrderStatus.PENDING_PAYMENT,OrderStatus.PAYMENT_FAILED,OrderStatus.CONFIRMED,OrderStatus.ACCEPTED_BY_VENDOR,OrderStatus.PREPARING,OrderStatus.READY_FOR_PICKUP,OrderStatus.RIDER_ASSIGNED,OrderStatus.PICKED_UP];
   if(role==='CUSTOMER'&&reason!=='OUT_OF_STOCK'?!canCustomerCancelOrder(order.status):!cancellableStatuses.includes(order.status))throw Object.assign(new Error('This order can no longer be cancelled.'),{status:409,code:'ORDER_NOT_CANCELLABLE'});
@@ -2026,6 +2072,10 @@ async function cancelOrderForRole(orderId:string,userId:string,role:Cancellation
     if(order.delivery){
       await tx.delivery.updateMany({where:{id:order.delivery.id,status:{in:[DeliveryStatus.OFFERING,DeliveryStatus.UNASSIGNED,DeliveryStatus.ASSIGNED,DeliveryStatus.PICKED_UP]}},data:{status:DeliveryStatus.EXCEPTION,assignedRiderId:null}});
       await tx.riderOffer.updateMany({where:{deliveryId:order.delivery.id,status:RiderOfferStatus.PENDING},data:{status:RiderOfferStatus.EXPIRED}});
+    }
+    if(order.vendor.fulfillmentMode==='ADMIN_ERRAND'&&order.errandPurchase){
+      const issued=order.errandPurchase.status===ErrandPurchaseStatus.ISSUED;
+      await tx.errandPurchaseTransfer.updateMany({where:{orderId:order.id,status:{in:[ErrandPurchaseStatus.RESERVED,ErrandPurchaseStatus.ISSUED]}},data:issued?{status:ErrandPurchaseStatus.RECOVERY_REQUIRED,recoveryNote:cancellationNote(reason,details)}:{status:ErrandPurchaseStatus.REFUNDED,recoveredAt:new Date(),recoveryNote:cancellationNote(reason,details)}});
     }
     await tx.orderStatusEvent.create({data:{orderId:order.id,status:OrderStatus.CANCELLED,actorId:userId,note:cancellationNote(reason,details)}});
     if(role==='RIDER'){
@@ -2248,7 +2298,7 @@ app.get('/api/v1/vendor/orders/:orderId/route',requireUser,requireRole(Role.VEND
 app.post('/api/v1/vendor/orders/:orderId/pickup',requireUser,requireRole(Role.VENDOR),async(req:AuthRequest,res,next)=>{
   const input=z.object({code:z.string().regex(/^\d{6}$/)}).safeParse(req.body);if(!input.success)return res.status(400).json({error:{code:'INVALID_PICKUP_CODE',message:'Enter the six-digit code shown in the rider app.'}});
   try{
-    const vendor=await prisma.vendor.findFirst({where:{ownerId:req.auth!.userId,status:VendorStatus.APPROVED},select:{id:true}});if(!vendor)return res.status(403).json({error:{code:'VENDOR_NOT_APPROVED',message:'An approved vendor account is required.'}});
+    const vendor=await prisma.vendor.findFirst({where:{ownerId:req.auth!.userId,status:VendorStatus.APPROVED},select:{id:true,fulfillmentMode:true}});if(!vendor)return res.status(403).json({error:{code:'VENDOR_NOT_APPROVED',message:'An approved vendor account is required.'}});if(vendor.fulfillmentMode==='ADMIN_ERRAND')return res.status(403).json({error:{code:'ERRAND_HAS_NO_VENDOR_PICKUP_CODE',message:'Restaurant errands do not use vendor pickup codes.'}});
     const order=await prisma.order.findFirst({where:{id:routeParam(req,'orderId'),vendorId:vendor.id},select:{id:true,delivery:{select:{id:true,status:true,assignedRiderId:true,pickupVerifiedAt:true,pickupProofAttempts:true}}}});if(!order)return res.status(404).json({error:{code:'ORDER_NOT_FOUND',message:'Order not found.'}});
     const delivery=order.delivery;if(!delivery||delivery.status!==DeliveryStatus.ASSIGNED||!delivery.assignedRiderId)return res.status(409).json({error:{code:'INVALID_DELIVERY_STATE',message:'This order does not have a rider awaiting pickup.'}});if(delivery.pickupVerifiedAt)return res.status(409).json({error:{code:'PICKUP_ALREADY_VERIFIED',message:'The rider pickup has already been verified.'}});if(delivery.pickupProofAttempts>=5)return res.status(429).json({error:{code:'PICKUP_CODE_LOCKED',message:'The rider pickup code was entered incorrectly too many times. Verification is locked for this order; contact support to unlock it.'}});
     const expected=Buffer.from(vendorPickupOtp(delivery.id,delivery.assignedRiderId));const provided=Buffer.from(input.data.code);if(!timingSafeEqual(expected,provided)){const attempt=await prisma.delivery.updateMany({where:{id:delivery.id,status:DeliveryStatus.ASSIGNED,pickupVerifiedAt:null,pickupProofAttempts:{lt:5}},data:{pickupProofAttempts:{increment:1}}});if(!attempt.count)return res.status(429).json({error:{code:'PICKUP_CODE_LOCKED',message:'The rider pickup code was entered incorrectly too many times. Verification is locked for this order; contact support to unlock it.'}});return res.status(403).json({error:{code:'INVALID_PICKUP_CODE',message:'That rider pickup code does not match. Ask the rider to show it again.'}});}
@@ -2444,6 +2494,31 @@ app.get('/api/v1/admin/customers',requireUser,requireAdminPermission('customers.
     return res.json({data:data.map(({wallets,...user})=>({...user,wallet:wallets[0]??null})),total,page:input.data.page,pageSize:input.data.limit});
   }catch(error){return next(error);}
 });
+const adminRestaurantSchema=z.object({name:z.string().trim().min(2).max(120),slug:z.string().trim().min(2).max(140).regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).optional(),description:z.string().trim().max(1000).optional(),address:z.string().trim().min(5).max(300),contactPhone:z.string().trim().max(40).optional().nullable(),openingTime:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),closingTime:z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/).optional(),logoUrl:z.string().url().max(1000).optional().nullable(),coverImageUrl:z.string().url().max(1000).optional().nullable(),latitude:z.number().min(-90).max(90).optional().nullable(),longitude:z.number().min(-180).max(180).optional().nullable(),isOpen:z.boolean().optional()}).refine(v=>(v.latitude===undefined||v.latitude===null)===(v.longitude===undefined||v.longitude===null),{message:'Latitude and longitude must be provided together.'});
+app.get('/api/v1/admin/restaurants',requireUser,requireAdminPermission('restaurants.read'),async(_req,res,next)=>{
+  try{const data=await prisma.vendor.findMany({where:{fulfillmentMode:'ADMIN_ERRAND',isDemo:false},orderBy:{createdAt:'desc'},include:{_count:{select:{products:true,orders:true}},products:{orderBy:{createdAt:'desc'},take:100}}});return res.json({data});}catch(error){return next(error);}
+});
+app.post('/api/v1/admin/restaurants',requireUser,requireAdminPermission('restaurants.manage'),async(req:AuthRequest,res,next)=>{
+  const input=adminRestaurantSchema.safeParse(req.body);if(!input.success)return res.status(400).json({error:{code:'INVALID_RESTAURANT',message:'Check the restaurant name, address, hours, images, and location.'}});
+  const slug=input.data.slug??input.data.name.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
+  try{const row=await prisma.vendor.create({data:{ownerId:req.auth!.userId,ownerName:'Smile managed',name:input.data.name,slug,description:input.data.description??'',address:input.data.address,contactPhone:input.data.contactPhone??null,openingTime:input.data.openingTime??'09:00',closingTime:input.data.closingTime??'21:00',logoUrl:input.data.logoUrl??null,coverImageUrl:input.data.coverImageUrl??null,latitude:input.data.latitude??null,longitude:input.data.longitude??null,status:VendorStatus.APPROVED,fulfillmentMode:'ADMIN_ERRAND',isOpen:input.data.isOpen??false}});await prisma.auditLog.create({data:{actorId:req.auth!.userId,action:'ADMIN_RESTAURANT_CREATED',targetType:'Vendor',targetId:row.id,metadata:{name:row.name,slug:row.slug}}});return res.status(201).json({data:row});}catch(error){if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2002')return res.status(409).json({error:{code:'RESTAURANT_SLUG_EXISTS',message:'That restaurant URL is already in use.'}});return next(error);}
+});
+app.patch('/api/v1/admin/restaurants/:restaurantId',requireUser,requireAdminPermission('restaurants.manage'),async(req:AuthRequest,res,next)=>{
+  const input=adminRestaurantSchema.partial().safeParse(req.body);if(!input.success)return res.status(400).json({error:{code:'INVALID_RESTAURANT',message:'Check the restaurant fields and location.'}});
+  try{const id=routeParam(req,'restaurantId');const existing=await prisma.vendor.findFirst({where:{id,fulfillmentMode:'ADMIN_ERRAND',isDemo:false},select:{id:true}});if(!existing)return res.status(404).json({error:{code:'RESTAURANT_NOT_FOUND',message:'Restaurant not found.'}});const {isOpen,...fields}=input.data;const row=await prisma.vendor.update({where:{id},data:{...fields,...(isOpen===undefined?{}:{isOpen}),...(input.data.slug?{slug:input.data.slug}:{}),...(input.data.latitude===undefined?{}:{geocodedAt:new Date()})}});await prisma.auditLog.create({data:{actorId:req.auth!.userId,action:'ADMIN_RESTAURANT_UPDATED',targetType:'Vendor',targetId:id,metadata:input.data}});return res.json({data:row});}catch(error){if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2002')return res.status(409).json({error:{code:'RESTAURANT_SLUG_EXISTS',message:'That restaurant URL is already in use.'}});return next(error);}
+});
+app.post('/api/v1/admin/restaurants/:restaurantId/products',requireUser,requireAdminPermission('restaurants.manage'),async(req:AuthRequest,res,next)=>{
+  const input=z.object({name:z.string().trim().min(2).max(120),description:z.string().trim().max(1000).optional(),category:z.string().trim().min(2).max(80),priceMinor:z.number().int().min(1).max(100_000_000),imageUrl:z.string().url().max(1000).optional().nullable(),available:z.boolean().optional(),stock:z.number().int().min(0).nullable().optional()}).safeParse(req.body);if(!input.success)return res.status(400).json({error:{code:'INVALID_PRODUCT',message:'Check the product name, category, price, image, and stock.'}});
+  try{const vendor=await prisma.vendor.findFirst({where:{id:routeParam(req,'restaurantId'),fulfillmentMode:'ADMIN_ERRAND',isDemo:false},select:{id:true}});if(!vendor)return res.status(404).json({error:{code:'RESTAURANT_NOT_FOUND',message:'Restaurant not found.'}});const product=await prisma.product.create({data:{vendorId:vendor.id,name:input.data.name,description:input.data.description??'',category:input.data.category,priceMinor:input.data.priceMinor,imageUrl:input.data.imageUrl??null,available:input.data.available??true,stock:input.data.stock??null}});await prisma.auditLog.create({data:{actorId:req.auth!.userId,action:'ADMIN_RESTAURANT_PRODUCT_CREATED',targetType:'Product',targetId:product.id,metadata:{vendorId:vendor.id,name:product.name}}});return res.status(201).json({data:product});}catch(error){return next(error);}
+});
+app.patch('/api/v1/admin/restaurants/:restaurantId/products/:productId',requireUser,requireAdminPermission('restaurants.manage'),async(req:AuthRequest,res,next)=>{
+  const input=z.object({name:z.string().trim().min(2).max(120).optional(),description:z.string().trim().max(1000).optional(),category:z.string().trim().min(2).max(80).optional(),priceMinor:z.number().int().min(1).max(100_000_000).optional(),imageUrl:z.string().url().max(1000).nullable().optional(),available:z.boolean().optional(),stock:z.number().int().min(0).nullable().optional()}).strict().safeParse(req.body);if(!input.success)return res.status(400).json({error:{code:'INVALID_PRODUCT',message:'Check the product fields.'}});
+  try{const product=await prisma.product.findFirst({where:{id:routeParam(req,'productId'),vendor:{is:{id:routeParam(req,'restaurantId'),fulfillmentMode:'ADMIN_ERRAND'}}},select:{id:true}});if(!product)return res.status(404).json({error:{code:'PRODUCT_NOT_FOUND',message:'Product not found.'}});return res.json({data:await prisma.product.update({where:{id:product.id},data:input.data})});}catch(error){return next(error);}
+});
+app.delete('/api/v1/admin/restaurants/:restaurantId/products/:productId',requireUser,requireAdminPermission('restaurants.manage'),async(req,res,next)=>{
+  try{const id=routeParam(req,'productId');const row=await prisma.product.findFirst({where:{id,vendor:{is:{id:routeParam(req,'restaurantId'),fulfillmentMode:'ADMIN_ERRAND'}}},select:{id:true}});if(!row)return res.status(404).json({error:{code:'PRODUCT_NOT_FOUND',message:'Product not found.'}});await prisma.product.update({where:{id},data:{available:false}});return res.status(204).end();}catch(error){return next(error);}
+});
+
 app.get('/api/v1/admin/vendors',requireUser,requireAdminPermission('vendors.read'),async(req,res,next)=>{
   const input=z.object({q:z.string().trim().max(120).optional(),status:z.nativeEnum(VendorStatus).optional(),page:z.coerce.number().int().min(1).default(1),limit:z.coerce.number().int().min(1).max(100).default(25)}).safeParse(req.query);
   if(!input.success)return res.status(400).json({error:{code:'INVALID_QUERY',message:'Vendor search or pagination is invalid.'}});
@@ -2481,6 +2556,13 @@ app.get('/api/v1/admin/transactions',requireUser,requireAdminPermission('finance
     ]);
     return res.json({data,total,page:input.data.page,pageSize:input.data.limit});
   }catch(error){return next(error);}
+});
+app.get('/api/v1/admin/errand-purchases',requireUser,requireAdminPermission('finance.read'),async(_req,res,next)=>{
+  try{const data=await prisma.errandPurchaseTransfer.findMany({where:{order:{is:{isDemo:false}}},orderBy:{updatedAt:'desc'},take:100,include:{order:{select:{id:true,displayNumber:true,status:true,subtotalMinor:true,customer:{select:{name:true,publicId:true}},vendor:{select:{name:true,address:true}}}},rider:{select:{id:true,publicId:true,user:{select:{name:true}}}}}});return res.json({data});}catch(error){return next(error);}
+});
+app.post('/api/v1/admin/errand-purchases/:orderId/recover',requireUser,requireAdminPermission('finance.manage'),async(req:AuthRequest,res,next)=>{
+  const input=z.object({reason:z.string().trim().min(5).max(500)}).safeParse(req.body);if(!input.success)return res.status(400).json({error:{code:'RECOVERY_REASON_REQUIRED',message:'Enter a reason for recording the purchase funds as recovered.'}});
+  try{const orderId=routeParam(req,'orderId');const result=await prisma.$transaction(async tx=>{const changed=await tx.errandPurchaseTransfer.updateMany({where:{orderId,status:ErrandPurchaseStatus.RECOVERY_REQUIRED},data:{status:ErrandPurchaseStatus.REFUNDED,recoveredAt:new Date(),recoveryNote:input.data.reason}});if(!changed.count)throw new Error('ERRAND_RECOVERY_STATE_CONFLICT');const transfer=await tx.errandPurchaseTransfer.findUniqueOrThrow({where:{orderId}});await tx.auditLog.create({data:{actorId:req.auth!.userId,action:'ERRAND_PURCHASE_RECOVERED',targetType:'Order',targetId:orderId,metadata:{amountMinor:transfer.amountMinor,reason:input.data.reason}}});return transfer;});return res.json({data:result});}catch(error){if(error instanceof Error&&error.message==='ERRAND_RECOVERY_STATE_CONFLICT')return res.status(409).json({error:{code:error.message,message:'This purchase does not have funds awaiting recovery.'}});return next(error);}
 });
 app.post('/api/v1/admin/orders/:orderId/refund',requireUser,requireAdminPermission('finance.manage'),async(req:AuthRequest,res,next)=>{
   const orderId=routeParam(req,'orderId');

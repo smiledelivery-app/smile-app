@@ -5,6 +5,8 @@ export type AdminPermission =
   | 'customers.read'
   | 'vendors.read'
   | 'vendors.review'
+  | 'restaurants.read'
+  | 'restaurants.manage'
   | 'riders.read'
   | 'riders.review'
   | 'finance.read'
@@ -20,10 +22,10 @@ export type AdminPermission =
 const rolePermissions: Record<string, readonly AdminPermission[]> = {
   SUPER_ADMIN: [
     'dashboard.read', 'orders.read', 'orders.manage', 'customers.read', 'vendors.read',
-    'vendors.review', 'riders.read', 'riders.review', 'finance.read', 'finance.manage',
+    'vendors.review', 'restaurants.read', 'restaurants.manage', 'riders.read', 'riders.review', 'finance.read', 'finance.manage',
     'audit.read', 'disputes.read', 'disputes.manage', 'sessions.manage', 'admins.manage', 'notifications.send', 'accounts.manage',
   ],
-  OPERATIONS_MANAGER: ['dashboard.read', 'orders.read', 'orders.manage', 'vendors.read', 'vendors.review', 'riders.read', 'riders.review', 'disputes.read', 'disputes.manage'],
+  OPERATIONS_MANAGER: ['dashboard.read', 'orders.read', 'orders.manage', 'vendors.read', 'vendors.review', 'restaurants.read', 'restaurants.manage', 'riders.read', 'riders.review', 'disputes.read', 'disputes.manage'],
   FINANCE_ADMIN: ['dashboard.read', 'finance.read', 'finance.manage', 'disputes.read'],
   CUSTOMER_SUPPORT: ['dashboard.read', 'orders.read', 'customers.read', 'disputes.read', 'disputes.manage'],
   VENDOR_MANAGER: ['dashboard.read', 'vendors.read', 'vendors.review'],

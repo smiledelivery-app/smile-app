@@ -43,6 +43,7 @@ export default function CartScreen(p: Props) {
   const count = p.lines.reduce((sum, line) => sum + line.quantity, 0);
   const [vendorNotes, setVendorNotes] = useState('');
   const [riderNotes, setRiderNotes] = useState('');
+  const [notesExpanded, setNotesExpanded] = useState(false);
   useEffect(() => {
     if (!p.lines.length) { setVendorNotes(''); setRiderNotes(''); }
   }, [p.lines.length]);
@@ -138,6 +139,23 @@ export default function CartScreen(p: Props) {
                   <Text style={s.addMoreText}>Add more items</Text>
                 </Pressable>
 
+                <Pressable accessibilityRole="button" accessibilityState={{expanded:notesExpanded}} onPress={()=>setNotesExpanded(value=>!value)} style={({pressed})=>[s.addNoteButton,pressed&&s.pressed]}>
+                  <Ionicons name={notesExpanded?'remove':'add'} size={19} color={c.primary}/>
+                  <Text style={s.addMoreText}>{notesExpanded?'Hide order notes':'Add a note'}</Text>
+                  <Text style={s.optionalNote}>OPTIONAL</Text>
+                </Pressable>
+                {notesExpanded&&<View style={s.notesBlock}>
+                  <Text style={s.notesIntro}>Add separate instructions for your vendor and rider.</Text>
+                  <View style={s.noteField}>
+                    <Text style={s.noteLabel}>NOTE FOR VENDOR</Text>
+                    <TextInput accessibilityLabel="Optional note for the vendor" value={vendorNotes} onChangeText={setVendorNotes} placeholder="Food preparation or item instructions" placeholderTextColor={c.muted} maxLength={500} multiline textAlignVertical="top" editable={!p.pendingPayment} style={s.noteInput}/>
+                  </View>
+                  <View style={s.noteField}>
+                    <Text style={s.noteLabel}>NOTE FOR RIDER</Text>
+                    <TextInput accessibilityLabel="Optional note for the rider" value={riderNotes} onChangeText={setRiderNotes} placeholder="Gate, entrance, or handoff instructions" placeholderTextColor={c.muted} maxLength={500} multiline textAlignVertical="top" editable={!p.pendingPayment} style={s.noteInput}/>
+                  </View>
+                </View>}
+
                 <View style={s.summary}>
                   <View style={s.summaryLine}>
                     <Text style={s.summaryLabel}>Food subtotal</Text>
@@ -179,22 +197,6 @@ export default function CartScreen(p: Props) {
                   <Ionicons name="chevron-forward" size={19} color={c.muted} />
                 </Pressable>
 
-                <View style={s.sectionHeading}>
-                  <View style={s.sectionIcon}><Ionicons name="chatbubble-ellipses-outline" size={18} color={c.primary} /></View>
-                  <View>
-                    <Text style={s.sectionTitle}>Order notes</Text>
-                    <Text style={s.sectionSub}>Optional instructions for your vendor and rider</Text>
-                  </View>
-                </View>
-                <View style={s.noteField}>
-                  <Text style={s.noteLabel}>NOTE FOR VENDOR</Text>
-                  <TextInput accessibilityLabel="Optional note for the vendor" value={vendorNotes} onChangeText={setVendorNotes} placeholder="Food preparation or item instructions" placeholderTextColor={c.muted} maxLength={500} multiline textAlignVertical="top" editable={!p.pendingPayment} style={s.noteInput}/>
-                </View>
-                <View style={s.noteField}>
-                  <Text style={s.noteLabel}>NOTE FOR RIDER</Text>
-                  <TextInput accessibilityLabel="Optional note for the rider" value={riderNotes} onChangeText={setRiderNotes} placeholder="Gate, entrance, or handoff instructions" placeholderTextColor={c.muted} maxLength={500} multiline textAlignVertical="top" editable={!p.pendingPayment} style={s.noteInput}/>
-                </View>
-
                 {p.error ? (
                   <View style={s.errorBox}>
                     <Ionicons name="alert-circle-outline" size={18} color="#a34232" />
@@ -220,7 +222,7 @@ export default function CartScreen(p: Props) {
               <Pressable
                 accessibilityRole="button"
                 disabled={p.busy}
-                onPress={p.pendingPayment ? p.onContinuePayment : p.hasPinnedLocation ? (p.hasAccount ? p.onPlaceOrder : p.onSignIn) : p.onPickAddress}
+                onPress={p.pendingPayment ? p.onContinuePayment : p.hasPinnedLocation ? (p.hasAccount ? () => p.onPlaceOrder({vendorNotes,riderNotes}) : p.onSignIn) : p.onPickAddress}
                 style={({ pressed }) => [s.checkout, p.busy && s.disabled, pressed && !p.busy && s.pressed]}
               >
                 <Text style={s.checkoutText}>
@@ -497,6 +499,10 @@ const styles = (c: ReturnType<typeof customerPalette>) => StyleSheet.create({
     fontWeight: '800',
     color: c.primary,
   },
+  addNoteButton: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'flex-start', paddingHorizontal: 3, marginTop: 2 },
+  optionalNote: { marginLeft: 3, fontSize: 8, fontWeight: '800', letterSpacing: 0.6, color: c.muted },
+  notesBlock: { padding: 11, borderWidth: 1, borderColor: c.border, borderRadius: customerRadius.md, backgroundColor: c.surfaceAlt },
+  notesIntro: { fontSize: 10, lineHeight: 15, color: c.muted },
   summary: {
     padding: 14,
     borderRadius: customerRadius.md,
