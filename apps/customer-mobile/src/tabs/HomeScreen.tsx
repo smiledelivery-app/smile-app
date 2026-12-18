@@ -219,6 +219,7 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
       if(item.type==='nearby')return <>
         <View style={s.sectionHeadingList}><View><Text style={s.sectionTitle}>All nearby places</Text><Text style={s.sectionSubtitle}>Browse what’s open around you</Text></View><Text style={s.count}>{vendors.length} places</Text></View>
         {loading&&!vendors.length?<ActivityIndicator color={c.primary} style={s.loader}/>
+        :error==='__startup__'&&!vendors.length?<View style={s.state}><Text style={s.stateTitle}>Connecting to Smile</Text><Text style={s.stateText}>We’re getting things ready. Try again in a moment.</Text><Pressable accessibilityRole="button" onPress={onRetry} style={s.retry}><Text style={s.retryText}>Try again</Text></Pressable></View>
         :error&&!vendors.length?<View style={s.state}><View style={s.stateIcon}><Ionicons name="alert-circle-outline" size={22} color={c.danger}/></View><Text style={s.stateTitle}>Places didn’t load</Text><Text style={s.stateText}>{error}</Text><Pressable accessibilityRole="button" onPress={onRetry} style={s.retry}><Text style={s.retryText}>Try again</Text></Pressable></View>
         :!vendors.length?<View style={s.state}><View accessibilityRole="image" accessibilityLabel="Empty basket illustration" style={s.emptyBasket}><EmptyBasketIllustration primary={c.primary} accent={c.accent}/></View><Text style={s.stateTitle}>No places nearby yet</Text><Text style={s.stateText}>Try another category or check back later.</Text></View>:null}
       </>;

@@ -2366,6 +2366,20 @@ app.get('/api/v1/admin/orders',requireUser,requireAdminPermission('orders.read')
     return res.json({data,total,page:input.data.page,pageSize:input.data.limit});
   }catch(error){return next(error);}
 });
+app.delete('/api/v1/admin/orders/:orderId',requireUser,requireAdminPermission('orders.manage'),async(req:AuthRequest,res,next)=>{
+  const input=z.object({reason:z.string().trim().min(5).max(500)}).safeParse(req.body);
+  if(!input.success)return res.status(400).json({error:{code:'INVALID_DELETE_REASON',message:'Enter a reason with at least five characters.'}});
+  const orderId=routeParam(req,'orderId');
+  try{
+    await prisma.$transaction(async tx=>{
+      const order=await tx.order.findFirst({where:{id:orderId,isDemo:false},include:{customer:{select:{publicId:true}},vendor:{select:{publicId:true}},payments:{select:{provider:true,providerReference:true,status:true,amountMinor:true}}}});
+      if(!order)throw Object.assign(new Error('Order not found.'),{status:404});
+      await tx.auditLog.create({data:{actorId:req.auth!.userId,action:'ADMIN_ORDER_DELETED',targetType:'Order',targetId:order.id,metadata:{displayNumber:order.displayNumber,status:order.status,totalMinor:order.totalMinor,customerPublicId:order.customer.publicId,vendorPublicId:order.vendor.publicId,payments:order.payments,reason:input.data.reason},isDemo:false}});
+      await tx.order.delete({where:{id:order.id}});
+    });
+    return res.status(204).end();
+  }catch(error){const failure=error as Error&{status?:number};if(failure.status)return res.status(failure.status).json({error:{code:'ORDER_DELETE_FAILED',message:failure.message}});return next(error);}
+});
 app.get('/api/v1/admin/order-reviews',requireUser,requireAdminPermission('orders.read'),async(req,res,next)=>{
   const input=z.object({q:z.string().trim().max(120).optional(),page:z.coerce.number().int().min(1).default(1),limit:z.coerce.number().int().min(1).max(100).default(25)}).safeParse(req.query);
   if(!input.success)return res.status(400).json({error:{code:'INVALID_QUERY',message:'Review search or pagination is invalid.'}});

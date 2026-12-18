@@ -26,9 +26,9 @@ export default function LoginOtpScreen(p: Props) {
   return (
     <AuthLayout dark={p.dark} onTheme={p.onTheme}>
       <Text style={[t.kicker, p.dark && t.mutedDark]}>{p.channel.toUpperCase()} SIGN-IN</Text>
-      <Text style={[t.title, p.dark && t.textDark]}>{p.channel==='sms'?'Check your messages.':'Check WhatsApp.'}</Text>
+      <Text style={[t.title, p.dark && t.textDark]}>Check your email or messages.</Text>
       <Text style={[t.body, p.dark && t.mutedDark]}>
-        If an account matches {p.identifier}, we sent a four-digit sign-in code by {p.channel==='sms'?'SMS':'WhatsApp'} and to its email address.
+        If an account matches {p.identifier}, check its email and {p.channel==='sms'?'SMS':'WhatsApp'} for the four-digit sign-in code. If one method has a delivery issue, use the code sent to your email.
       </Text>
       <FormField
         dark={p.dark}

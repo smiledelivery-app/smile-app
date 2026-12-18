@@ -219,15 +219,25 @@ async function infobipRequest(path: string, payload: Record<string, string>, fet
 
 export async function sendPhoneVerification(phone: string, channel: PhoneVerificationChannel, fetcher: typeof fetch = fetch, email?: string): Promise<PhoneVerificationResult> {
   if (configuredTestCode()) return { pinId: 'test-code' };
-  if (channel === 'whatsapp') return sendWhatsAppVerification(phone, fetcher, email);
-  if ((process.env.SMS_PROVIDER?.trim().toLowerCase() || 'infobip') === 'sendar') return sendSendarSmsVerification(phone, fetcher, email);
-  if (process.env.SMS_PROVIDER && process.env.SMS_PROVIDER.trim().toLowerCase() !== 'infobip') throw new PhoneVerificationError('SMS_PROVIDER must be either sendar or infobip.', 503);
-  const config = infobipSettings();
-  const response = await infobipRequest('/2fa/2/pin', {
-    applicationId: config.applicationId, messageId: config.messageId, from: config.sender, to: phone.replace(/^\+/, ''),
-  }, fetcher);
-  if (!response.pinId) throw new PhoneVerificationError('Infobip did not return a verification reference. Check your 2FA application and message template.');
-  return { pinId: response.pinId };
+  try {
+    if (channel === 'whatsapp') return await sendWhatsAppVerification(phone, fetcher, email);
+    if ((process.env.SMS_PROVIDER?.trim().toLowerCase() || 'infobip') === 'sendar') return await sendSendarSmsVerification(phone, fetcher, email);
+    if (process.env.SMS_PROVIDER && process.env.SMS_PROVIDER.trim().toLowerCase() !== 'infobip') throw new PhoneVerificationError('SMS_PROVIDER must be either sendar or infobip.', 503);
+    const config = infobipSettings();
+    const response = await infobipRequest('/2fa/2/pin', {
+      applicationId: config.applicationId, messageId: config.messageId, from: config.sender, to: phone.replace(/^\+/, ''),
+    }, fetcher);
+    if (!response.pinId) throw new PhoneVerificationError('Infobip did not return a verification reference. Check your 2FA application and message template.');
+    return { pinId: response.pinId };
+  } catch (phoneError) {
+    if (!email) throw phoneError;
+    const code = randomInt(0, 10_000).toString().padStart(4, '0');
+    await sendOtpEmail(email, code, fetcher);
+    const emailKey = resendSettings().apiKey;
+    const digest = createHmac('sha256', emailKey).update(`${phone}:${code}`).digest('hex');
+    console.info(JSON.stringify({ event: 'phone_verification_email_fallback_sent', channel }));
+    return { pinId: `email:${digest}` };
+  }
 }
 
 export async function checkPhoneVerification(pinId: string, phone: string, code: string): Promise<boolean> {
@@ -249,6 +259,12 @@ export async function checkPhoneVerification(pinId: string, phone: string, code:
     const config = sendarSettings();
     const storedDigest = Buffer.from(pinId.slice('sendar:'.length));
     const phoneAndCodeDigest = Buffer.from(createHmac('sha256', config.apiKey).update(`${phone}:${code}`).digest('hex'));
+    return storedDigest.length === phoneAndCodeDigest.length && timingSafeEqual(storedDigest, phoneAndCodeDigest);
+  }
+  if (pinId.startsWith('email:')) {
+    const emailKey = resendSettings().apiKey;
+    const storedDigest = Buffer.from(pinId.slice('email:'.length));
+    const phoneAndCodeDigest = Buffer.from(createHmac('sha256', emailKey).update(`${phone}:${code}`).digest('hex'));
     return storedDigest.length === phoneAndCodeDigest.length && timingSafeEqual(storedDigest, phoneAndCodeDigest);
   }
   const response = await infobipRequest(`/2fa/2/pin/${encodeURIComponent(pinId)}/verify`, { pin: code });

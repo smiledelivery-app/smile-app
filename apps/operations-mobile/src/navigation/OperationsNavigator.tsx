@@ -97,7 +97,7 @@ export default function App(){
   useEffect(()=>{let active=true;void readStorage('makanza-operations-onboarding-v2').then(value=>{if(active)setHasOnboarded(value==='complete');}).catch(()=>{if(active)setHasOnboarded(false);}).finally(()=>{if(active)setOnboardingReady(true);});return()=>{active=false;};},[]);
 
   const stopLocationUpdates=useCallback(()=>{locationSubscription.current?.remove();locationSubscription.current=null;setLocationSharing(false);},[]);
-  const loadVendorOrders=useCallback(async(currentToken:string,quiet=false)=>{if(!quiet){setLoading(true);setError('');}try{setVendorOrders(await api.get<VendorOrder[]>('/vendor/orders',currentToken));setError('');}catch(e){setError(e instanceof Error?e.message:'Could not load kitchen orders.');}finally{if(!quiet)setLoading(false);}},[]);
+  const loadVendorOrders=useCallback(async(currentToken:string,quiet=false)=>{if(!quiet){setLoading(true);setError('');}try{setVendorOrders(await api.get<VendorOrder[]>('/vendor/orders',currentToken));setError('');}catch(e){if(!quiet)setError(e instanceof Error?e.message:'Could not load kitchen orders.');}finally{if(!quiet)setLoading(false);}},[]);
   const loadNotifications=useCallback(async(currentToken:string,quiet=false)=>{if(!quiet)setNotificationsLoading(true);setNotificationsError('');try{setNotificationInbox(await api.get<NotificationInbox>('/notifications',currentToken));}catch(e){setNotificationsError(e instanceof Error?e.message:'Could not load notifications.');}finally{if(!quiet)setNotificationsLoading(false);}},[]);
   const readNotification=useCallback(async(item:NotificationInboxItem)=>{const currentToken=token;if(!currentToken||item.readAt)return;try{await api.patch(`/notifications/${encodeURIComponent(item.id)}/read`,{},currentToken);setNotificationInbox(current=>({...current,unreadCount:Math.max(0,current.unreadCount-1),items:current.items.map(row=>row.id===item.id?{...row,readAt:new Date().toISOString()}:row)}));}catch(reason){setNotificationsError(reason instanceof Error?reason.message:'Could not mark notification read.');}},[token]);
   const readAllNotifications=useCallback(async()=>{if(!token)return;try{await api.patch('/notifications/read-all',{},token);const readAt=new Date().toISOString();setNotificationInbox(current=>({...current,unreadCount:0,items:current.items.map(item=>({...item,readAt}))}));}catch(reason){setNotificationsError(reason instanceof Error?reason.message:'Could not mark notifications read.');}},[token]);
@@ -156,7 +156,7 @@ export default function App(){
       ]);
       if(deliveryResult.status==='fulfilled')setDeliveries(deliveryResult.value);else throw deliveryResult.reason;
       if(offerResult.status==='fulfilled')setOffers(offerResult.value);else throw offerResult.reason;
-    }catch(e){setError(e instanceof Error?e.message:'Could not load rider information.');}
+    }catch(e){if(!quiet)setError(e instanceof Error?e.message:'Could not load rider information.');}
     finally{if(!quiet)setLoading(false);}
   },[]);
 
@@ -185,11 +185,11 @@ export default function App(){
           const restored={...savedSession,user:{...savedSession.user,roles,isDemo:identity.isDemo}};
           setSession(restored);setSelectedRole(selected);setRole(selected);
           if(selected)await writeStorage('makanza-operations-work-role-v1',selected).catch(()=>undefined);
-          if(selected==='VENDOR'&&roles.includes('VENDOR'))await loadVendorOrders(savedSession.token);
-          if(selected==='RIDER'&&roles.includes('RIDER'))await loadRiderData(savedSession.token);
+          if(selected==='VENDOR'&&roles.includes('VENDOR'))await loadVendorOrders(savedSession.token,true);
+          if(selected==='RIDER'&&roles.includes('RIDER'))await loadRiderData(savedSession.token,true);
         }catch(error){
           if(error instanceof ApiError&&error.status===401){await removeStorage('makanza-ops-session');if(active){setSession(null);setRole(null);setSelectedRole(preferredRole);}}
-          else if(active&&savedSession)setRestoreError(error instanceof Error?`Could not verify your saved account. ${error.message}`:'Could not verify your saved account.');
+          else if(active&&savedSession){setRestoreError('');}
         }
       }catch(error){if(active)setRestoreError(error instanceof Error?`Could not restore saved app data. ${error.message}`:'Could not restore saved app data.');}
       finally{if(active)setAuthReady(true);}
