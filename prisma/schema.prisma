@@ -292,6 +292,7 @@ model Order {
   totalMinor Int
   idempotencyKey String @unique
   addressId String?
+  vendorNotes String? @db.VarChar(500)
   deliveryNotes String?
   isDemo Boolean @default(false)
   createdAt DateTime @default(now())

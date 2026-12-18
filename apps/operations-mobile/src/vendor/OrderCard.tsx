@@ -125,6 +125,7 @@ export default function OrderCard({ order, products = [], busy, colors, onAction
         </Text>
         <Text style={s.items}>{items}</Text>
       </View>
+      {order.vendorNotes?.trim()&&<View style={s.pickupPanel}><Text style={s.pickupLabel}>CUSTOMER NOTE FOR YOUR KITCHEN</Text><Text style={s.pickupCopy}>{order.vendorNotes}</Text></View>}
 
       {showProgress && progressStep > 0 && (
         <View style={s.progressTrack}>

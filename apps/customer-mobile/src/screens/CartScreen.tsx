@@ -1,6 +1,7 @@
-import { AppText as Text } from '@makanza/mobile-ui';
+import { AppText as Text, AppTextInput as TextInput } from '@makanza/mobile-ui';
 import type { OrderQuote } from '@makanza/mobile-core';
 import { Image, Modal, Platform, Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '../components/AppIcon';
 import type { CartLine } from '../types/cart';
@@ -25,7 +26,7 @@ type Props = {
   pendingPayment: boolean;
   onQuantity: (lineId: string, delta: number) => void;
   onCancelCart: () => void;
-  onPlaceOrder: () => void;
+  onPlaceOrder: (notes: { vendorNotes: string; riderNotes: string }) => void;
   onContinuePayment: () => void;
   onBrowse: () => void;
   onSignIn: () => void;
@@ -40,6 +41,11 @@ export default function CartScreen(p: Props) {
   const c = customerPalette(colors);
   const s = styles(c);
   const count = p.lines.reduce((sum, line) => sum + line.quantity, 0);
+  const [vendorNotes, setVendorNotes] = useState('');
+  const [riderNotes, setRiderNotes] = useState('');
+  useEffect(() => {
+    if (!p.lines.length) { setVendorNotes(''); setRiderNotes(''); }
+  }, [p.lines.length]);
 
   if (!visible) return null;
 
@@ -172,6 +178,22 @@ export default function CartScreen(p: Props) {
                   </View>
                   <Ionicons name="chevron-forward" size={19} color={c.muted} />
                 </Pressable>
+
+                <View style={s.sectionHeading}>
+                  <View style={s.sectionIcon}><Ionicons name="chatbubble-ellipses-outline" size={18} color={c.primary} /></View>
+                  <View>
+                    <Text style={s.sectionTitle}>Order notes</Text>
+                    <Text style={s.sectionSub}>Optional instructions for your vendor and rider</Text>
+                  </View>
+                </View>
+                <View style={s.noteField}>
+                  <Text style={s.noteLabel}>NOTE FOR VENDOR</Text>
+                  <TextInput accessibilityLabel="Optional note for the vendor" value={vendorNotes} onChangeText={setVendorNotes} placeholder="Food preparation or item instructions" placeholderTextColor={c.muted} maxLength={500} multiline textAlignVertical="top" editable={!p.pendingPayment} style={s.noteInput}/>
+                </View>
+                <View style={s.noteField}>
+                  <Text style={s.noteLabel}>NOTE FOR RIDER</Text>
+                  <TextInput accessibilityLabel="Optional note for the rider" value={riderNotes} onChangeText={setRiderNotes} placeholder="Gate, entrance, or handoff instructions" placeholderTextColor={c.muted} maxLength={500} multiline textAlignVertical="top" editable={!p.pendingPayment} style={s.noteInput}/>
+                </View>
 
                 {p.error ? (
                   <View style={s.errorBox}>
@@ -569,6 +591,9 @@ const styles = (c: ReturnType<typeof customerPalette>) => StyleSheet.create({
     lineHeight: 15,
     color: c.muted,
   },
+  noteField: { gap: 6, marginTop: 10 },
+  noteLabel: { fontSize: 9, fontWeight: '900', letterSpacing: 0.7, color: c.muted },
+  noteInput: { minHeight: 72, paddingHorizontal: 11, paddingVertical: 9, borderWidth: 1, borderColor: c.border, borderRadius: customerRadius.sm, backgroundColor: c.surface, color: c.ink, fontSize: 12, lineHeight: 17 },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',
