@@ -2467,17 +2467,21 @@ app.patch('/api/v1/admin/orders/:orderId/rider',requireUser,requireAdminPermissi
         await tx.order.update({where:{id:order.id},data:{status:OrderStatus.RIDER_ASSIGNED}});
         await tx.orderStatusEvent.create({data:{orderId:order.id,status:OrderStatus.RIDER_ASSIGNED,actorId:req.auth!.userId,note:`Admin assigned rider: ${input.data.reason}`}});
         await tx.auditLog.create({data:{actorId:req.auth!.userId,action:'ADMIN_ORDER_RIDER_ASSIGNED',targetType:'Order',targetId:order.id,metadata:{riderId:rider.id,reason:input.data.reason},isDemo:false}});
-        return {status:OrderStatus.RIDER_ASSIGNED,riderId:rider.id};
+        return {status:OrderStatus.RIDER_ASSIGNED,riderId:rider.id,unassignedRiderUserId:null,displayNumber:order.displayNumber};
       }
       if(!order.delivery?.assignedRiderId)throw Object.assign(new Error('This order has no assigned rider.'),{status:409});
+      const previousRider=await tx.riderProfile.findUnique({where:{id:order.delivery.assignedRiderId},select:{userId:true}});
       await tx.delivery.update({where:{id:order.delivery.id},data:{assignedRiderId:null,status:DeliveryStatus.UNASSIGNED,assignedAt:null}});
       await tx.riderOffer.updateMany({where:{deliveryId:order.delivery.id,status:RiderOfferStatus.PENDING},data:{status:RiderOfferStatus.EXPIRED}});
       await tx.order.update({where:{id:order.id},data:{status:OrderStatus.READY_FOR_PICKUP}});
       await tx.orderStatusEvent.create({data:{orderId:order.id,status:OrderStatus.READY_FOR_PICKUP,actorId:req.auth!.userId,note:`Admin unassigned rider: ${input.data.reason}`}});
-      await tx.auditLog.create({data:{actorId:req.auth!.userId,action:'ADMIN_ORDER_RIDER_UNASSIGNED',targetType:'Order',targetId:order.id,metadata:{reason:input.data.reason},isDemo:false}});
-      return {status:OrderStatus.READY_FOR_PICKUP,riderId:null};
+      await tx.auditLog.create({data:{actorId:req.auth!.userId,action:'ADMIN_ORDER_RIDER_UNASSIGNED',targetType:'Order',targetId:order.id,metadata:{riderId:order.delivery.assignedRiderId,reason:input.data.reason},isDemo:false}});
+      return {status:OrderStatus.READY_FOR_PICKUP,riderId:null,unassignedRiderUserId:previousRider?.userId??null,displayNumber:order.displayNumber};
     },{isolationLevel:Prisma.TransactionIsolationLevel.Serializable});
-    if(!result.riderId)await dispatchWaitingDeliveries();
+    if(!result.riderId){
+      await dispatchWaitingDeliveries();
+      if(result.unassignedRiderUserId){try{await createNotifications(prisma,[{userId:result.unassignedRiderUserId,role:Role.RIDER,title:'Order unassigned',body:`Order #${String(result.displayNumber).padStart(9,'0')} has been unassigned from you by operations. ${input.data.reason}`,type:'ORDER_UNASSIGNED',orderId,eventKey:`order-unassigned:${orderId}:${Date.now()}`}]);}catch(error){logNotificationError('rider_order_unassigned_notification_failed',error);}}
+    }
     emitOrderStatusNotification(orderId,result.status,result.riderId??undefined);
     return res.json({data:result});
   }catch(error){const failure=error as Error&{status?:number};if(failure.status)return res.status(failure.status).json({error:{code:'RIDER_ASSIGNMENT_FAILED',message:failure.message}});if(error instanceof Prisma.PrismaClientKnownRequestError&&error.code==='P2034')return res.status(409).json({error:{code:'RIDER_ASSIGNMENT_CONFLICT',message:'The order changed. Refresh and try again.'}});return next(error);}
