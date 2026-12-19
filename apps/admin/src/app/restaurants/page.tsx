@@ -69,7 +69,7 @@ export default function RestaurantsPage() {
   });
   const startEdit = (row: Restaurant) => {
     setLocationSuggestions([]); setLocationConfirmed(row.latitude !== null && row.longitude !== null);
-    setEditingId(row.id); setDraft({ name: row.name, slug: row.slug, description: row.description, address: row.address, contactPhone: row.contactPhone ? '', openingTime: row.openingTime, closingTime: row.closingTime, logoUrl: row.logoUrl ? '', coverImageUrl: row.coverImageUrl ? '', latitude: row.latitude == null ? '' : String(row.latitude), longitude: row.longitude == null ? '' : String(row.longitude) });
+    setEditingId(row.id); setDraft({ name: row.name, slug: row.slug, description: row.description, address: row.address, contactPhone: row.contactPhone ?? '', openingTime: row.openingTime, closingTime: row.closingTime, logoUrl: row.logoUrl ?? '', coverImageUrl: row.coverImageUrl ?? '', latitude: row.latitude == null ? '' : String(row.latitude), longitude: row.longitude == null ? '' : String(row.longitude) });
   };
   const selectLocation = async (place: PlaceSuggestion) => {
     setLocationBusy(true); setError('');
@@ -93,7 +93,7 @@ export default function RestaurantsPage() {
       form.append('folder', signature.folder); form.append('signature', signature.signature);
       const response = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(signature.cloudName)}/image/upload`, { method: 'POST', body: form });
       const uploaded = await response.json().catch(() => null) as { secure_url?: string; error?: { message?: string } } | null;
-      if (!response.ok || !uploaded?.secure_url) throw new Error(uploaded?.error?.message ? 'Could not upload the image.');
+      if (!response.ok || !uploaded?.secure_url) throw new Error(uploaded?.error?.message ?? 'Could not upload the image.');
       if (kind === 'product') setProductDraft(current => ({ ...current, imageUrl: uploaded.secure_url! }));
       else setDraft(current => ({ ...current, [kind === 'logo' ? 'logoUrl' : 'coverImageUrl']: uploaded.secure_url! }));
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not upload the image.'); }
@@ -145,7 +145,7 @@ export default function RestaurantsPage() {
   };
   const startProductEdit = (restaurantId: string, item: Product) => {
     setProductFor(restaurantId); setEditingProduct({ restaurantId, productId: item.id });
-    setProductDraft({ name: item.name, category: item.category, description: item.description, price: (item.priceMinor / 100).toFixed(2), imageUrl: item.imageUrl ? '', stock: item.stock == null ? '' : String(item.stock) });
+    setProductDraft({ name: item.name, category: item.category, description: item.description, price: (item.priceMinor / 100).toFixed(2), imageUrl: item.imageUrl ?? '', stock: item.stock == null ? '' : String(item.stock) });
   };
   const toggleProduct = async (restaurantId: string, item: Product) => {
     setBusy(true); setError('');
