@@ -1,14 +1,17 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import Link from 'next/link';
 import { api, getToken } from '@/lib/api';
 import { Button } from '@/components/ui/button';
 
-type Product = { id: string; name: string; category: string; priceMinor: number; available: boolean; description: string; imageUrl: string | null; stock: number | null };
+type ProductExtra = { id: string; name: string; priceMinor: number; available: boolean };
+type Product = { id: string; name: string; category: string; priceMinor: number; available: boolean; description: string; imageUrl: string | null; stock: number | null; addons: ProductExtra[] };
 type Restaurant = { id: string; name: string; slug: string; address: string; description: string; contactPhone: string | null; openingTime: string; closingTime: string; logoUrl: string | null; coverImageUrl: string | null; latitude: number | null; longitude: number | null; isOpen: boolean; status: string; products: Product[]; _count: { orders: number; products: number } };
 type RestaurantDraft = { name: string; slug: string; description: string; address: string; contactPhone: string; openingTime: string; closingTime: string; logoUrl: string; coverImageUrl: string; latitude: string; longitude: string };
 type ProductDraft = { name: string; category: string; description: string; price: string; imageUrl: string; stock: string };
+type PlaceSuggestion = { placeId: string; description: string };
+type UploadSignature = { cloudName: string; apiKey: string; timestamp: number; folder: string; signature: string };
 const blankRestaurant: RestaurantDraft = { name: '', slug: '', description: '', address: '', contactPhone: '', openingTime: '09:00', closingTime: '21:00', logoUrl: '', coverImageUrl: '', latitude: '', longitude: '' };
 const blankProduct: ProductDraft = { name: '', category: '', description: '', price: '', imageUrl: '', stock: '' };
 const fieldStyle: React.CSSProperties = { width: '100%', minWidth: 0, padding: '11px 12px', border: '1px solid #d9e2e8', borderRadius: 9, background: 'white', color: '#18312b', font: 'inherit' };
@@ -26,6 +29,12 @@ export default function RestaurantsPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [locationSuggestions, setLocationSuggestions] = useState<PlaceSuggestion[]>([]);
+  const [locationBusy, setLocationBusy] = useState(false);
+  const [locationConfirmed, setLocationConfirmed] = useState(false);
+  const [imageBusy, setImageBusy] = useState<'logo' | 'cover' | 'product' | ''>('');
+  const [activeView, setActiveView] = useState<'create' | 'restaurants'>('create');
+  const [extraDraft, setExtraDraft] = useState({ productId: '', extraId: '', name: '', price: '' });
 
   const load = async () => {
     setError('');
@@ -33,6 +42,18 @@ export default function RestaurantsPage() {
     catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not load restaurants.'); }
   };
   useEffect(() => { if (!getToken()) { location.assign('/login'); return; } setReady(true); void load(); }, []);
+  useEffect(() => {
+    const query = draft.address.trim();
+    if (!ready || locationConfirmed || query.length < 3) { setLocationSuggestions([]); return; }
+    let active = true;
+    const timer = window.setTimeout(async () => {
+      setLocationBusy(true);
+      try { const rows = await api<PlaceSuggestion[]>(`/admin/restaurants/location-suggestions?q=${encodeURIComponent(query)}`); if (active) setLocationSuggestions(rows); }
+      catch (reason) { if (active) { setLocationSuggestions([]); setError(reason instanceof Error ? reason.message : 'Could not search addresses.'); } }
+      finally { if (active) setLocationBusy(false); }
+    }, 300);
+    return () => { active = false; window.clearTimeout(timer); };
+  }, [draft.address, locationConfirmed, ready]);
 
   const restaurantPayload = (value: RestaurantDraft) => ({
     name: value.name.trim(), slug: value.slug.trim() || undefined, description: value.description.trim(), address: value.address.trim(),
@@ -41,13 +62,61 @@ export default function RestaurantsPage() {
     latitude: value.latitude.trim() ? Number(value.latitude) : null, longitude: value.longitude.trim() ? Number(value.longitude) : null,
   });
   const startEdit = (row: Restaurant) => {
+    setLocationSuggestions([]); setLocationConfirmed(row.latitude !== null && row.longitude !== null);
     setEditingId(row.id); setDraft({ name: row.name, slug: row.slug, description: row.description, address: row.address, contactPhone: row.contactPhone ?? '', openingTime: row.openingTime, closingTime: row.closingTime, logoUrl: row.logoUrl ?? '', coverImageUrl: row.coverImageUrl ?? '', latitude: row.latitude == null ? '' : String(row.latitude), longitude: row.longitude == null ? '' : String(row.longitude) });
+  };
+  const selectLocation = async (place: PlaceSuggestion) => {
+    setLocationBusy(true); setError('');
+    try {
+      const resolved = await api<{ latitude: number; longitude: number }>(`/admin/restaurants/resolve-location`, { method: 'POST', body: JSON.stringify({ placeId: place.placeId }) });
+      setDraft(current => ({ ...current, address: place.description, latitude: String(resolved.latitude), longitude: String(resolved.longitude) }));
+      setLocationConfirmed(true); setLocationSuggestions([]);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not load the selected address.'); }
+    finally { setLocationBusy(false); }
+  };
+  const uploadRestaurantImage = async (kind: 'logo' | 'cover' | 'product', event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0]; event.target.value = '';
+    if (!file) return;
+    if (!file.type.startsWith('image/')) { setError('Choose an image file.'); return; }
+    if (file.size > 8 * 1024 * 1024) { setError('Choose an image smaller than 8 MB.'); return; }
+    setImageBusy(kind); setError('');
+    try {
+      const signature = await api<UploadSignature>('/admin/restaurants/media/sign', { method: 'POST', body: '{}' });
+      const form = new FormData();
+      form.append('file', file); form.append('api_key', signature.apiKey); form.append('timestamp', String(signature.timestamp));
+      form.append('folder', signature.folder); form.append('signature', signature.signature);
+      const response = await fetch(`https://api.cloudinary.com/v1_1/${encodeURIComponent(signature.cloudName)}/image/upload`, { method: 'POST', body: form });
+      const uploaded = await response.json().catch(() => null) as { secure_url?: string; error?: { message?: string } } | null;
+      if (!response.ok || !uploaded?.secure_url) throw new Error(uploaded?.error?.message ?? 'Could not upload the image.');
+      if (kind === 'product') setProductDraft(current => ({ ...current, imageUrl: uploaded.secure_url! }));
+      else setDraft(current => ({ ...current, [kind === 'logo' ? 'logoUrl' : 'coverImageUrl']: uploaded.secure_url! }));
+    } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not upload the image.'); }
+    finally { setImageBusy(''); }
+  };
+  const deleteRestaurant = async (row: Restaurant) => {
+    if (!window.confirm(`Archive ${row.name}? It will be unpublished and removed from this list.`)) return;
+    setBusy(true); setError('');
+    try { await api(`/admin/restaurants/${row.id}`, { method: 'DELETE' }); setNotice(`${row.name} archived.`); await load(); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not archive restaurant.'); }
+    finally { setBusy(false); }
+  };
+  const saveExtra = async (event: FormEvent, restaurantId: string) => {
+    event.preventDefault(); setBusy(true); setError('');
+    try { const path = `/admin/restaurants/${restaurantId}/products/${extraDraft.productId}/extras`; await api(extraDraft.extraId ? `${path}/${extraDraft.extraId}` : path, { method: extraDraft.extraId ? 'PATCH' : 'POST', body: JSON.stringify({ name: extraDraft.name.trim(), priceMinor: Math.round(Number(extraDraft.price) * 100) }) }); setExtraDraft({ productId: '', extraId: '', name: '', price: '' }); await load(); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not add extra.'); }
+    finally { setBusy(false); }
+  };
+  const removeExtra = async (restaurantId: string, productId: string, extraId: string) => {
+    setBusy(true); setError('');
+    try { await api(`/admin/restaurants/${restaurantId}/products/${productId}/extras/${extraId}`, { method: 'DELETE' }); await load(); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not remove extra.'); }
+    finally { setBusy(false); }
   };
   const saveRestaurant = async (event: FormEvent) => {
     event.preventDefault(); setBusy(true); setError(''); setNotice('');
     try {
       await api(editingId ? `/admin/restaurants/${editingId}` : '/admin/restaurants', { method: editingId ? 'PATCH' : 'POST', body: JSON.stringify(restaurantPayload(draft)) });
-      setDraft(blankRestaurant); setEditingId(''); setNotice(editingId ? 'Restaurant details saved.' : 'Restaurant created. Add products, then publish when it is ready.'); await load();
+      setDraft(blankRestaurant); setEditingId(''); setLocationConfirmed(false); setLocationSuggestions([]); setNotice(editingId ? 'Restaurant details saved.' : 'Restaurant created. Add products, then publish when it is ready.'); await load();
     } catch (reason) { setError(reason instanceof Error ? reason.message : 'Could not save restaurant.'); }
     finally { setBusy(false); }
   };
@@ -83,28 +152,28 @@ export default function RestaurantsPage() {
     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 18, marginBottom: 24 }}><div><Link href="/" className="table-subtext">← Admin dashboard</Link><p style={{ margin: '18px 0 5px', color: '#16805d', fontSize: 11, fontWeight: 800, letterSpacing: '.12em' }}>CATALOG MANAGEMENT</p><h1 style={{ margin: 0, fontSize: 32 }}>Admin-managed restaurants</h1><p className="table-subtext" style={{ marginTop: 8 }}>Create restaurants and menus fulfilled as rider errands. The rider pays the vendor with the food order amount; the customer delivery code completes the order.</p></div><span className="status-badge">{rows.length} restaurants</span></div>
     {error && <p role="alert" style={{ padding: 12, borderRadius: 9, background: '#fff0ed', color: '#a33' }}>{error}</p>}
     {notice && <p role="status" style={{ padding: 12, borderRadius: 9, background: '#eaf7f1', color: '#176747' }}>{notice}</p>}
-    <form onSubmit={saveRestaurant} className="card" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(210px,1fr))', gap: 14, padding: 22, marginBottom: 24 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: '190px minmax(0,1fr)', gap: 22, alignItems: 'start' }}><aside style={{ display: 'grid', gap: 8, position: 'sticky', top: 16, padding: 12, border: '1px solid #e7eeeb', borderRadius: 12, background: 'white' }}><strong style={{ padding: '8px 10px' }}>Restaurants</strong><button type="button" onClick={() => setActiveView('create')} style={{ ...fieldStyle, textAlign: 'left', cursor: 'pointer', background: activeView === 'create' ? '#eaf7f1' : 'white', borderColor: activeView === 'create' ? '#16805d' : '#d9e2e8' }}>＋ Create restaurant</button><button type="button" onClick={() => setActiveView('restaurants')} style={{ ...fieldStyle, textAlign: 'left', cursor: 'pointer', background: activeView === 'restaurants' ? '#eaf7f1' : 'white', borderColor: activeView === 'restaurants' ? '#16805d' : '#d9e2e8' }}>Restaurant list ({rows.length})</button></aside><section style={{ minWidth: 0 }}>
+    {activeView === 'create' && <form onSubmit={saveRestaurant} className="card" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(210px,1fr))', gap: 14, padding: 22, marginBottom: 24 }}>
       <div style={{ gridColumn: '1/-1' }}><h2 style={{ margin: 0 }}>{editingId ? 'Edit restaurant' : 'Create a restaurant'}</h2><p className="table-subtext">Restaurants start unpublished. Add products and verify the pickup location before publishing.</p></div>
       <label style={labelStyle}>Restaurant name<input required style={fieldStyle} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} /></label>
       <label style={labelStyle}>URL slug<input style={fieldStyle} placeholder="Generated from name if blank" value={draft.slug} onChange={e => setDraft({ ...draft, slug: e.target.value })} /></label>
-      <label style={labelStyle}>Street address<input required style={fieldStyle} value={draft.address} onChange={e => setDraft({ ...draft, address: e.target.value })} /></label>
+      <div style={{ ...labelStyle, position: 'relative' }}>Restaurant pickup address<input required autoComplete="off" placeholder="Search a Nigerian address or business" style={fieldStyle} value={draft.address} onChange={e => { setDraft({ ...draft, address: e.target.value, latitude: '', longitude: '' }); setLocationConfirmed(false); setError(''); }} />{locationBusy && <small className="table-subtext">Searching or locating address…</small>}{locationConfirmed && <small style={{ color: '#16805d' }}>Address selected · map coordinates saved</small>}{locationSuggestions.length > 0 && <div role="listbox" aria-label="Address suggestions" style={{ position: 'absolute', zIndex: 20, top: '100%', left: 0, right: 0, background: 'white', border: '1px solid #d9e2e8', borderRadius: 9, boxShadow: '0 8px 24px #18312b20', overflow: 'hidden' }}>{locationSuggestions.map(place => <button key={place.placeId} type="button" role="option" onClick={() => void selectLocation(place)} style={{ display: 'block', width: '100%', padding: '11px 12px', border: 0, borderBottom: '1px solid #eef2f0', background: 'white', color: '#18312b', textAlign: 'left', cursor: 'pointer' }}>{place.description}</button>)}</div>}</div>
       <label style={labelStyle}>Contact phone<input style={fieldStyle} value={draft.contactPhone} onChange={e => setDraft({ ...draft, contactPhone: e.target.value })} /></label>
       <label style={labelStyle}>Description<input style={fieldStyle} value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} /></label>
-      <label style={labelStyle}>Logo image URL<input type="url" style={fieldStyle} value={draft.logoUrl} onChange={e => setDraft({ ...draft, logoUrl: e.target.value })} /></label>
-      <label style={labelStyle}>Cover image URL<input type="url" style={fieldStyle} value={draft.coverImageUrl} onChange={e => setDraft({ ...draft, coverImageUrl: e.target.value })} /></label>
-      <label style={labelStyle}>Latitude<input type="number" step="any" min="-90" max="90" style={fieldStyle} value={draft.latitude} onChange={e => setDraft({ ...draft, latitude: e.target.value })} /></label>
-      <label style={labelStyle}>Longitude<input type="number" step="any" min="-180" max="180" style={fieldStyle} value={draft.longitude} onChange={e => setDraft({ ...draft, longitude: e.target.value })} /></label>
+      {(['logo', 'cover'] as const).map(kind => { const field = kind === 'logo' ? 'logoUrl' : 'coverImageUrl'; const value = draft[field]; return <label key={kind} style={labelStyle}>{kind === 'logo' ? 'Restaurant logo' : 'Cover image'}<input type="file" accept="image/*" disabled={!!imageBusy} style={fieldStyle} onChange={event => void uploadRestaurantImage(kind, event)} />{imageBusy === kind && <small className="table-subtext">Uploading image…</small>}{value && <img src={value} alt={kind === 'logo' ? 'Restaurant logo preview' : 'Restaurant cover preview'} style={{ width: kind === 'logo' ? 88 : '100%', height: kind === 'logo' ? 88 : 110, objectFit: 'cover', borderRadius: 9 }} />}</label>; })}
       <label style={labelStyle}>Opens<input type="time" style={fieldStyle} value={draft.openingTime} onChange={e => setDraft({ ...draft, openingTime: e.target.value })} /></label>
       <label style={labelStyle}>Closes<input type="time" style={fieldStyle} value={draft.closingTime} onChange={e => setDraft({ ...draft, closingTime: e.target.value })} /></label>
-      <div style={{ gridColumn: '1/-1', display: 'flex', gap: 10 }}><Button disabled={busy}>{busy ? 'Saving…' : editingId ? 'Save restaurant' : 'Create restaurant'}</Button>{editingId && <Button type="button" variant="outline" onClick={() => { setEditingId(''); setDraft(blankRestaurant); }}>Cancel edit</Button>}</div>
-    </form>
-    <div style={{ display: 'grid', gap: 16 }}>{rows.map(row => <section key={row.id} className="card" style={{ padding: 22 }}>
+      <div style={{ gridColumn: '1/-1', display: 'flex', gap: 10 }}><Button disabled={busy || !!imageBusy || !locationConfirmed}>{busy ? 'Saving…' : editingId ? 'Save restaurant' : 'Create restaurant'}</Button>{editingId && <Button type="button" variant="outline" onClick={() => { setEditingId(''); setDraft(blankRestaurant); setLocationConfirmed(false); setLocationSuggestions([]); }}>Cancel edit</Button>}</div>
+    </form>}
+    {activeView === 'restaurants' && <><div className="card" style={{ padding: 16, overflowX: 'auto', marginBottom: 18 }}><h2 style={{ margin: '0 0 12px' }}>Created restaurants</h2><table style={{ width: '100%', borderCollapse: 'collapse', textAlign: 'left' }}><thead><tr>{['Restaurant', 'Address', 'Status', 'Products', 'Orders', 'Actions'].map(label => <th key={label} style={{ padding: 11, borderBottom: '1px solid #e7eeeb', color: '#52645e', fontSize: 12 }}>{label}</th>)}</tr></thead><tbody>{rows.map(row => <tr key={row.id}><td style={{ padding: 11, borderBottom: '1px solid #eef2f0', fontWeight: 700 }}>{row.name}</td><td style={{ padding: 11, borderBottom: '1px solid #eef2f0' }}>{row.address}</td><td style={{ padding: 11, borderBottom: '1px solid #eef2f0' }}>{row.isOpen ? 'Published' : 'Unpublished'}</td><td style={{ padding: 11, borderBottom: '1px solid #eef2f0' }}>{row._count.products}</td><td style={{ padding: 11, borderBottom: '1px solid #eef2f0' }}>{row._count.orders}</td><td style={{ padding: 11, borderBottom: '1px solid #eef2f0', whiteSpace: 'nowrap' }}><Button size="sm" variant="outline" onClick={() => { startEdit(row); setActiveView('create'); }}>Edit</Button> <Button size="sm" variant="outline" disabled={busy} onClick={() => void deleteRestaurant(row)}>Delete</Button></td></tr>)}</tbody></table>{rows.length === 0 && <p className="table-subtext">No restaurants yet.</p>}</div><h2>Menus and restaurant settings</h2></>}
+    <div style={{ display: activeView === 'restaurants' ? 'grid' : 'none', gap: 16 }}>{rows.map(row => <section key={row.id} className="card" style={{ padding: 22 }}>
       <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', gap: 16, alignItems: 'start' }}><div><div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}><h2 style={{ margin: 0 }}>{row.name}</h2><span className="status-badge">{row.isOpen ? 'Published' : 'Unpublished'}</span><span className="status-badge">Admin-managed errand</span></div><p className="table-subtext">{row.address} · {row._count.orders} orders · {row._count.products} products</p><p className="table-subtext">{row.description || 'No description'}{row.contactPhone ? ` · ${row.contactPhone}` : ''}</p></div><div style={{ display: 'flex', gap: 8 }}><Button variant="outline" onClick={() => startEdit(row)}>Edit details</Button><Button disabled={busy} variant={row.isOpen ? 'outline' : undefined} onClick={() => void setPublished(row)}>{row.isOpen ? 'Unpublish' : 'Publish'}</Button></div></div>
       {row.products.length === 0 ? <p className="table-subtext" style={{ margin: '18px 0 0' }}>No menu items yet. Add products before publishing.</p> : <div style={{ display: 'grid', gap: 8, marginTop: 16 }}>{row.products.map(item => <div key={item.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '12px 14px', border: '1px solid #e7eeeb', borderRadius: 10 }}><div><strong>{item.name}</strong><span className="table-subtext"> · {item.category} · {money(item.priceMinor)} · {item.stock == null ? 'Stock not tracked' : `${item.stock} in stock`}</span><div className="table-subtext">{item.description || 'No description'} · {item.available ? 'Available' : 'Unavailable'}</div></div><div style={{ display: 'flex', gap: 8 }}><Button size="sm" variant="outline" onClick={() => startProductEdit(row.id, item)}>Edit</Button><Button size="sm" variant="outline" disabled={busy} onClick={() => void toggleProduct(row.id, item)}>{item.available ? 'Mark unavailable' : 'Make available'}</Button></div></div>)}</div>}
       <Button variant="outline" style={{ marginTop: 14 }} onClick={() => { setProductFor(productFor === row.id ? '' : row.id); setEditingProduct(null); setProductDraft(blankProduct); }}>Add product</Button>
+      {row.products.map(item => <div key={`extras-${item.id}`} style={{ marginTop: 10, padding: 12, background: '#f8fbf9', borderRadius: 9 }}><strong>{item.name} extras</strong>{item.addons.filter(extra => extra.available).map(extra => <div key={extra.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '5px 0' }}><span>{extra.name} · {money(extra.priceMinor)}</span><div style={{ display: 'flex', gap: 6 }}><Button size="sm" variant="outline" disabled={busy} onClick={() => setExtraDraft({ productId: item.id, extraId: extra.id, name: extra.name, price: (extra.priceMinor / 100).toFixed(2) })}>Edit</Button><Button size="sm" variant="outline" disabled={busy} onClick={() => void removeExtra(row.id, item.id, extra.id)}>Remove</Button></div></div>)}<Button size="sm" variant="outline" style={{ marginTop: 6 }} onClick={() => setExtraDraft({ productId: item.id, extraId: '', name: '', price: '' })}>Add extra</Button>{extraDraft.productId === item.id && <form onSubmit={event => void saveExtra(event, row.id)} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}><input required placeholder="Extra name" style={{ ...fieldStyle, flex: '1 1 160px' }} value={extraDraft.name} onChange={e => setExtraDraft({ ...extraDraft, name: e.target.value })} /><input required type="number" min="0.01" step="0.01" placeholder="Price (₦)" style={{ ...fieldStyle, width: 150 }} value={extraDraft.price} onChange={e => setExtraDraft({ ...extraDraft, price: e.target.value })} /><Button disabled={busy}>Save extra</Button><Button type="button" variant="outline" onClick={() => setExtraDraft({ productId: '', extraId: '', name: '', price: '' })}>Cancel</Button></form>}</div>)}
       {productFor === row.id && <form onSubmit={event => void saveProduct(event, row.id)} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(180px,1fr))', gap: 10, padding: 16, marginTop: 12, borderRadius: 10, background: '#f6faf8' }}><h3 style={{ gridColumn: '1/-1', margin: 0 }}>{editingProduct ? 'Edit product' : `Add product to ${row.name}`}</h3>
-        <label style={labelStyle}>Product name<input required style={fieldStyle} value={productDraft.name} onChange={e => setProductDraft({ ...productDraft, name: e.target.value })} /></label><label style={labelStyle}>Category<input required style={fieldStyle} value={productDraft.category} onChange={e => setProductDraft({ ...productDraft, category: e.target.value })} /></label><label style={labelStyle}>Price (₦)<input required type="number" min="0.01" step="0.01" style={fieldStyle} value={productDraft.price} onChange={e => setProductDraft({ ...productDraft, price: e.target.value })} /></label><label style={labelStyle}>Stock (optional)<input type="number" min="0" step="1" style={fieldStyle} value={productDraft.stock} onChange={e => setProductDraft({ ...productDraft, stock: e.target.value })} /></label><label style={labelStyle}>Image URL<input type="url" style={fieldStyle} value={productDraft.imageUrl} onChange={e => setProductDraft({ ...productDraft, imageUrl: e.target.value })} /></label><label style={labelStyle}>Description<input style={fieldStyle} value={productDraft.description} onChange={e => setProductDraft({ ...productDraft, description: e.target.value })} /></label><div style={{ gridColumn: '1/-1', display: 'flex', gap: 8 }}><Button disabled={busy || !Number.isFinite(Number(productDraft.price))}>{busy ? 'Saving…' : editingProduct ? 'Save product' : 'Add product'}</Button><Button type="button" variant="outline" onClick={() => { setProductFor(''); setEditingProduct(null); setProductDraft(blankProduct); }}>Cancel</Button></div>
+        <label style={labelStyle}>Product name<input required style={fieldStyle} value={productDraft.name} onChange={e => setProductDraft({ ...productDraft, name: e.target.value })} /></label><label style={labelStyle}>Category<input required style={fieldStyle} value={productDraft.category} onChange={e => setProductDraft({ ...productDraft, category: e.target.value })} /></label><label style={labelStyle}>Price (₦)<input required type="number" min="0.01" step="0.01" style={fieldStyle} value={productDraft.price} onChange={e => setProductDraft({ ...productDraft, price: e.target.value })} /></label><label style={labelStyle}>Stock (optional)<input type="number" min="0" step="1" style={fieldStyle} value={productDraft.stock} onChange={e => setProductDraft({ ...productDraft, stock: e.target.value })} /></label><label style={labelStyle}>Product image<input type="file" accept="image/*" disabled={!!imageBusy} style={fieldStyle} onChange={event => void uploadRestaurantImage('product', event)} />{imageBusy === 'product' && <small className="table-subtext">Uploading image…</small>}{productDraft.imageUrl && <img src={productDraft.imageUrl} alt="Product preview" style={{ width: 88, height: 88, objectFit: 'cover', borderRadius: 9 }} />}</label><label style={labelStyle}>Description<textarea style={fieldStyle} rows={3} value={productDraft.description} onChange={e => setProductDraft({ ...productDraft, description: e.target.value })} /></label><div style={{ gridColumn: '1/-1', display: 'flex', gap: 8 }}><Button disabled={busy || !!imageBusy || !Number.isFinite(Number(productDraft.price))}>{busy ? 'Saving…' : editingProduct ? 'Save product' : 'Add product'}</Button><Button type="button" variant="outline" onClick={() => { setProductFor(''); setEditingProduct(null); setProductDraft(blankProduct); }}>Cancel</Button></div>
       </form>}
-    </section>)}</div>
+    </section>)}</div></section></div>
   </main>;
 }
