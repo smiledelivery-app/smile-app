@@ -6,6 +6,14 @@ Let authorized administrators create and manage restaurants and their products f
 
 This document is a handoff plan. It records the intended behavior and implementation sequence; no code changes are included here.
 
+## Current implementation status (2026-12-19)
+
+- Implemented: explicit `STANDARD` / `ADMIN_ERRAND` fulfillment mode, admin restaurant and product API/UI, publication only after a pickup pin and an available product exist, customer catalog and checkout compatibility, payment-confirmed errand dispatch, idempotent per-order purchase float, rider offer and collection flow without vendor pickup OTP, customer delivery-code completion, cancellation recovery state, and finance recovery audit endpoint.
+- Implemented: admin errand purchase operations page for finance-authorized staff to inspect transfer state and record reconciled recovery.
+- Remaining: replace the admin creator's user relation currently used as the restaurant owner with a dedicated system ownership model; add restaurant archive semantics, broader restaurant search/filtering and active-order warnings; support purchase receipt/actual-spend reconciliation and partial spend; add API integration and payment webhook retry tests; complete database and end-to-end mobile verification.
+- Safety boundary: the recovery action records that recovery was reconciled; it does not execute or verify a bank transfer. The finance operator must enter the external reconciliation reference/details.
+- Publishing requires a valid pickup pin and at least one available menu product. Schedule-specific operating hours, automatic opening/closing, and store archival are not implemented.
+
 ## Existing architecture to preserve
 
 - `Vendor`, `Product`, and `Order` already represent restaurants, catalog items, and customer orders. `Order.vendorId` is required, and order items keep price/name snapshots.
