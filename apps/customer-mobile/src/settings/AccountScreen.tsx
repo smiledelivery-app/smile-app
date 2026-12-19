@@ -41,6 +41,7 @@ export default function AccountScreen({
         <ScrollView contentContainerStyle={s.page} showsVerticalScrollIndicator={false}>
           <View style={s.identityGroup}>
             <InfoRow icon="person-outline" value={session.user.name} p={p} />
+            <InfoRow icon="id-card-outline" value={`Customer ID · ${session.user.publicId ?? 'Loading readable ID…'}`} p={p} />
             <InfoRow icon="mail-outline" value={session.user.email || 'No email added'} p={p} last />
           </View>
 
