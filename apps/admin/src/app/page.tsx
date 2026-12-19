@@ -1,11 +1,10 @@
 ﻿'use client';
 
 import {
-  BadgeDollarSign, Bike, BellRing, Check, ChevronDown, CircleAlert, ClipboardList, CreditCard, LayoutDashboard, LogOut,
+  BadgeDollarSign, Bike, BellRing, Check, ChevronDown, CircleAlert, ClipboardList, CreditCard, LayoutDashboard,
   MessageSquareWarning, Search, ShieldCheck, SlidersHorizontal, Star, Store, Trash2, UserCog, Users, X,
 } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
-import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import Image from 'next/image';
@@ -18,6 +17,7 @@ import { AccessView } from '@/app/access-view';
 import { DisputesView } from '@/app/disputes-view';
 import { NotificationsView } from '@/app/notifications-view';
 import { PaymentSettingsView } from '@/app/payment-settings-view';
+import { AdminSidebar } from '@/app/admin-sidebar';
 import { api, getToken, queryString, setToken } from '@/lib/api';
 
 type Role = 'ADMIN' | 'SUPER_ADMIN' | 'OPERATIONS_MANAGER' | 'FINANCE_ADMIN' | 'CUSTOMER_SUPPORT' | 'VENDOR_MANAGER' | 'RIDER_MANAGER' | 'MARKETING_MANAGER' | 'ANALYST' | 'READ_ONLY_ADMIN';
@@ -254,22 +254,7 @@ export default function AdminPage() {
 
   return (
     <div className="admin-shell">
-      <aside className="sidebar">
-        <Link className="brand-lockup" href="/" aria-label="Smile admin home"><Image className="brand-mark-image" src="/smile-logo.png" width={32} height={32} alt="" priority /><span>smile<span className="brand-period">.</span></span></Link>
-        <div className="workspace-label">PLATFORM</div>
-        <nav className="side-nav" aria-label="Admin navigation">
-          {visibleNav.map(item => {
-            const Icon = item.icon;
-            return <Link key={item.id} aria-label={item.label} title={item.label} href={viewRoutes[item.id]} className={`nav-item ${view === item.id ? 'active' : ''}`}><Icon size={17} strokeWidth={1.8} /><span>{item.label}</span>{item.id === 'orders' && <span className="nav-live-dot" />}</Link>;
-          })}
-          {user.roles.some(role => ['ADMIN','SUPER_ADMIN','OPERATIONS_MANAGER'].includes(role)) && <Link href="/restaurants" className="nav-item"><Store size={17} strokeWidth={1.8}/><span>Restaurants</span></Link>}
-          {user.roles.some(role => ['ADMIN','SUPER_ADMIN','FINANCE_ADMIN'].includes(role)) && <Link href="/errands" className="nav-item"><Store size={17} strokeWidth={1.8}/><span>Errand funds</span></Link>}
-        </nav>
-        <div className="sidebar-bottom">
-          <div className="sidebar-status"><span className="status-dot" /><span>Connected to API</span></div>
-          <div className="profile-chip"><span className="avatar">{(user.userId || 'A').slice(0, 1).toUpperCase()}</span><div className="profile-name"><strong>Administrator</strong><small>{user.roles[0]?.replaceAll('_', ' ')}</small></div><button title="Sign out" className="icon-button" onClick={logout}><LogOut size={16} /></button></div>
-        </div>
-      </aside>
+      <AdminSidebar visibleNav={visibleNav} view={view} roles={user.roles} userId={user.userId} onLogout={() => void logout()} />
       <main className="main-panel">
         <header className="top-header">
           <div className="breadcrumbs"><span>Platform</span><span className="crumb-slash">/</span><strong>{currentLabel}</strong></div>
