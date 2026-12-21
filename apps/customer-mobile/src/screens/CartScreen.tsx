@@ -134,25 +134,28 @@ export default function CartScreen(p: Props) {
                   })}
                 </View>
 
-                <Pressable accessibilityRole="button" accessibilityLabel="Add more items to bag" onPress={p.onClose} style={({ pressed }) => [s.addMore, pressed && s.pressed]}>
-                  <Ionicons name="add" size={19} color={c.primary} />
-                  <Text style={s.addMoreText}>Add more items</Text>
-                </Pressable>
-
-                <Pressable accessibilityRole="button" accessibilityState={{expanded:notesExpanded}} onPress={()=>setNotesExpanded(value=>!value)} style={({pressed})=>[s.addNoteButton,pressed&&s.pressed]}>
-                  <Ionicons name={notesExpanded?'remove':'add'} size={19} color={c.primary}/>
-                  <Text style={s.addMoreText}>{notesExpanded?'Hide order notes':'Add a note'}</Text>
-                  <Text style={s.optionalNote}>OPTIONAL</Text>
-                </Pressable>
+                <View style={s.cartActions}>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Add more items to bag" onPress={p.onClose} style={({ pressed }) => [s.addMore, pressed && s.pressed]}>
+                    <Ionicons name="add" size={19} color={c.primary} />
+                    <Text style={s.addMoreText}>Add more items</Text>
+                  </Pressable>
+                  <Pressable accessibilityRole="button" accessibilityState={{expanded:notesExpanded}} onPress={()=>setNotesExpanded(value=>!value)} style={({pressed})=>[s.addNoteButton,pressed&&s.pressed]}>
+                    <Ionicons name={notesExpanded?'remove':'add'} size={18} color="#fff"/>
+                    <Text style={s.addNoteText}>{notesExpanded?'Hide note':'Add a note'}</Text>
+                    <Text style={s.optionalNote}>OPTIONAL</Text>
+                  </Pressable>
+                </View>
                 {notesExpanded&&<View style={s.notesBlock}>
-                  <Text style={s.notesIntro}>Add separate instructions for your vendor and rider.</Text>
+                  <View style={s.notesHeader}><View style={s.notesHeaderIcon}><Ionicons name="chatbubble-ellipses-outline" size={18} color={c.primary}/></View><View style={{flex:1}}><Text style={s.notesTitle}>Order instructions</Text><Text style={s.notesIntro}>Help the restaurant prepare your order and the rider find you.</Text></View></View>
                   <View style={s.noteField}>
-                    <Text style={s.noteLabel}>NOTE FOR VENDOR</Text>
-                    <TextInput accessibilityLabel="Optional note for the vendor" value={vendorNotes} onChangeText={setVendorNotes} placeholder="Food preparation or item instructions" placeholderTextColor={c.muted} maxLength={500} multiline textAlignVertical="top" editable={!p.pendingPayment} style={s.noteInput}/>
+                    <View style={s.noteLabelRow}><Text style={s.noteLabel}>FOR THE RESTAURANT</Text><Text style={s.noteOptional}>OPTIONAL</Text></View>
+                    <TextInput accessibilityLabel="Optional note for the restaurant" value={vendorNotes} onChangeText={setVendorNotes} placeholder="e.g. No onions, sauce on the side…" placeholderTextColor={c.muted} maxLength={500} multiline textAlignVertical="top" editable={!p.pendingPayment} style={s.noteInput}/>
+                    <Text style={s.noteHint}>{vendorNotes.length}/500 · Food preparation or item requests</Text>
                   </View>
                   <View style={s.noteField}>
-                    <Text style={s.noteLabel}>NOTE FOR RIDER</Text>
-                    <TextInput accessibilityLabel="Optional note for the rider" value={riderNotes} onChangeText={setRiderNotes} placeholder="Gate, entrance, or handoff instructions" placeholderTextColor={c.muted} maxLength={500} multiline textAlignVertical="top" editable={!p.pendingPayment} style={s.noteInput}/>
+                    <View style={s.noteLabelRow}><Text style={s.noteLabel}>FOR THE RIDER</Text><Text style={s.noteOptional}>OPTIONAL</Text></View>
+                    <TextInput accessibilityLabel="Optional note for the rider" value={riderNotes} onChangeText={setRiderNotes} placeholder="e.g. Use the side gate, call on arrival…" placeholderTextColor={c.muted} maxLength={500} multiline textAlignVertical="top" editable={!p.pendingPayment} style={s.noteInput}/>
+                    <Text style={s.noteHint}>{riderNotes.length}/500 · Entrance and handoff instructions</Text>
                   </View>
                 </View>}
 
@@ -482,13 +485,14 @@ const styles = (c: ReturnType<typeof customerPalette>) => StyleSheet.create({
     color: c.ink,
     textAlign: 'center',
   },
+  cartActions: { flexDirection: 'row', alignItems: 'stretch', gap: 9, marginTop: 9 },
   addMore: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 7,
     paddingVertical: 12,
-    marginTop: 9,
     borderRadius: customerRadius.md,
     borderWidth: 1,
     borderColor: c.border,
@@ -499,10 +503,14 @@ const styles = (c: ReturnType<typeof customerPalette>) => StyleSheet.create({
     fontWeight: '800',
     color: c.primary,
   },
-  addNoteButton: { minHeight: 40, flexDirection: 'row', alignItems: 'center', gap: 7, alignSelf: 'flex-start', paddingHorizontal: 3, marginTop: 2 },
-  optionalNote: { marginLeft: 3, fontSize: 8, fontWeight: '800', letterSpacing: 0.6, color: c.muted },
-  notesBlock: { padding: 11, borderWidth: 1, borderColor: c.border, borderRadius: customerRadius.md, backgroundColor: c.surfaceAlt },
-  notesIntro: { fontSize: 10, lineHeight: 15, color: c.muted },
+  addNoteButton: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingHorizontal: 9, borderRadius: customerRadius.md, backgroundColor: c.primary },
+  addNoteText: { fontSize: 12, fontWeight: '800', color: '#fff' },
+  optionalNote: { marginLeft: 1, fontSize: 8, fontWeight: '800', letterSpacing: 0.4, color: 'rgba(255,255,255,.78)' },
+  notesBlock: { padding: 14, borderWidth: 1, borderColor: c.border, borderRadius: customerRadius.md, backgroundColor: c.surfaceAlt, marginTop: 10, gap: 3 },
+  notesHeader: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingBottom: 10, borderBottomWidth: 1, borderBottomColor: c.border },
+  notesHeaderIcon: { width: 34, height: 34, alignItems: 'center', justifyContent: 'center', borderRadius: 17, backgroundColor: c.surface },
+  notesTitle: { fontSize: 13, fontWeight: '900', color: c.ink },
+  notesIntro: { fontSize: 10, lineHeight: 15, color: c.muted, marginTop: 2 },
   summary: {
     padding: 14,
     borderRadius: customerRadius.md,
@@ -598,8 +606,11 @@ const styles = (c: ReturnType<typeof customerPalette>) => StyleSheet.create({
     color: c.muted,
   },
   noteField: { gap: 6, marginTop: 10 },
-  noteLabel: { fontSize: 9, fontWeight: '900', letterSpacing: 0.7, color: c.muted },
-  noteInput: { minHeight: 72, paddingHorizontal: 11, paddingVertical: 9, borderWidth: 1, borderColor: c.border, borderRadius: customerRadius.sm, backgroundColor: c.surface, color: c.ink, fontSize: 12, lineHeight: 17 },
+  noteLabelRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  noteLabel: { fontSize: 9, fontWeight: '900', letterSpacing: 0.7, color: c.ink },
+  noteOptional: { fontSize: 8, fontWeight: '800', letterSpacing: 0.5, color: c.muted },
+  noteInput: { minHeight: 84, paddingHorizontal: 12, paddingVertical: 11, borderWidth: 1, borderColor: c.border, borderRadius: customerRadius.sm, backgroundColor: c.surface, color: c.ink, fontSize: 13, lineHeight: 19 },
+  noteHint: { alignSelf: 'flex-end', fontSize: 9, color: c.muted },
   errorBox: {
     flexDirection: 'row',
     alignItems: 'center',

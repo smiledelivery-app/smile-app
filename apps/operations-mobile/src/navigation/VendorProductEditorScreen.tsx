@@ -52,7 +52,7 @@ export default function VendorProductEditorScreen({draft,editing,addons,error,sa
       <View style={s.section}>
         <SectionHeader number="02" title="Product details" detail="Start with the essentials." colors={colors}/>
         <FormField label="Product name" value={draft.name} onChangeText={name=>onChange({name})} placeholder="e.g. Jollof rice" dark={colors.isDark} style={s.fieldInput}/>
-        <FormField label="Category" value={draft.category} onChangeText={category=>onChange({category})} placeholder="Rice, snacks, drinks…" dark={colors.isDark} style={s.fieldInput}/>
+        <View style={s.categoryGroup}><Text style={s.categoryLabel}>Product category</Text><View style={s.categoryList}>{['Food','Drink','Others'].map(category=>{const custom=!['Food','Drink',''].includes(draft.category);const selected=category==='Others'?custom:draft.category===category;return <Pressable key={category} accessibilityRole="button" accessibilityState={{selected}} onPress={()=>onChange({category:category==='Others'?'Others':category})} style={[s.categoryChip,selected&&s.categoryChipSelected]}><Text style={[s.categoryChipText,selected&&s.categoryChipTextSelected]}>{category}</Text></Pressable>;})}</View>{draft.category==='Others'||!['Food','Drink',''].includes(draft.category)?<FormField label="Specify category" value={draft.category==='Others'?'':draft.category} onChangeText={category=>onChange({category:category||'Others'})} placeholder="e.g. Bakery item" dark={colors.isDark} style={s.fieldInput}/>:null}</View>
         <View style={s.fieldRow}>
           <View style={s.fieldColumn}><FormField label="Price (₦)" value={draft.price} onChangeText={price=>onChange({price})} placeholder="500" keyboardType="decimal-pad" dark={colors.isDark} style={s.fieldInput}/></View>
           <View style={s.fieldColumn}><FormField label="Stock (optional)" value={draft.stock} onChangeText={stock=>onChange({stock})} placeholder="Not tracked" keyboardType="number-pad" dark={colors.isDark} style={s.fieldInput}/></View>
@@ -122,6 +122,7 @@ const styles=(c:AppColors)=>{
     sectionCopy:{flex:1,gap:2},
     sectionTitle:{fontSize:14,fontWeight:'900',color:c.ink},
     sectionDetail:{fontSize:10,lineHeight:14,color:c.muted},
+    categoryGroup:{gap:8,marginBottom:vendorSpace.sm},categoryLabel:{fontSize:11,fontWeight:'800',color:c.ink},categoryList:{flexDirection:'row',flexWrap:'wrap',gap:7},categoryChip:{minHeight:34,justifyContent:'center',paddingHorizontal:12,borderWidth:1,borderColor:c.line,borderRadius:vendorRadius.pill,backgroundColor:c.paper},categoryChipSelected:{borderColor:c.green,backgroundColor:c.mint},categoryChipText:{fontSize:11,fontWeight:'700',color:c.muted},categoryChipTextSelected:{color:c.green,fontWeight:'900'},
     fieldInput:{height:50,borderRadius:vendorRadius.md,borderColor:c.line,backgroundColor:inputSurface,fontSize:13,color:c.ink},
     descriptionInput:{minHeight:96,height:'auto',textAlignVertical:'top',paddingTop:13,borderRadius:vendorRadius.md,borderColor:c.line,backgroundColor:inputSurface,fontSize:13,color:c.ink},
     fieldRow:{flexDirection:'row',gap:vendorSpace.sm},
