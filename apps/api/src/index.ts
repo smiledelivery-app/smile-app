@@ -1035,10 +1035,11 @@ app.delete('/api/v1/auth/account',requireUser,async(req:AuthRequest,res,next)=>{
     await prisma.$transaction(async tx=>{
       await tx.address.updateMany({where:{userId:user.id},data:{label:'Removed',line1:'Removed',city:'Removed',latitude:null,longitude:null,geocodedAt:null}});
       await tx.pushDevice.deleteMany({where:{userId:user.id}});
-      const vendor=await tx.vendor.findUnique({where:{ownerId:user.id},select:{id:true}});
-      if(vendor){
-        await tx.product.updateMany({where:{vendorId:vendor.id},data:{available:false}});
-        await tx.vendor.update({where:{id:vendor.id},data:{name:'Closed store',description:'',address:'Removed',contactPhone:null,logoUrl:null,coverImageUrl:null,cacNumber:null,cacDocumentUrl:null,latitude:null,longitude:null,geocodedAt:null,isOpen:false,status:VendorStatus.SUSPENDED}});
+      const vendors=await tx.vendor.findMany({where:{ownerId:user.id},select:{id:true}});
+      if(vendors.length){
+        const vendorIds=vendors.map(vendor=>vendor.id);
+        await tx.product.updateMany({where:{vendorId:{in:vendorIds}},data:{available:false}});
+        await tx.vendor.updateMany({where:{id:{in:vendorIds}},data:{name:'Closed store',description:'',address:'Removed',contactPhone:null,logoUrl:null,coverImageUrl:null,cacNumber:null,cacDocumentUrl:null,latitude:null,longitude:null,geocodedAt:null,isOpen:false,status:VendorStatus.SUSPENDED}});
       }
       const rider=await tx.riderProfile.findUnique({where:{userId:user.id},select:{id:true}});
       if(rider){
