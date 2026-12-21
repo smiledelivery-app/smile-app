@@ -34,7 +34,7 @@ import {
 
 const VENDOR_ORDER_TABS: ReadonlyArray<{ id: VendorOrderTab; label: string }> = [
   { id: 'incoming', label: 'Incoming' },
-  { id: 'accepted', label: 'Accepted' },
+  { id: 'accepted', label: 'Ongoing' },
   { id: 'completed', label: 'Completed' },
 ];
 
