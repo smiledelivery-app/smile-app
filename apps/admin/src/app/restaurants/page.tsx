@@ -10,12 +10,12 @@ import { AdminSidebar } from '@/app/admin-sidebar';
 
 type ProductExtra = { id: string; name: string; priceMinor: number; available: boolean };
 type Product = { id: string; name: string; category: string; priceMinor: number; available: boolean; description: string; imageUrl: string | null; stock: number | null; addons: ProductExtra[] };
-type Restaurant = { id: string; name: string; slug: string; address: string; description: string; contactPhone: string | null; openingTime: string; closingTime: string; logoUrl: string | null; coverImageUrl: string | null; latitude: number | null; longitude: number | null; isOpen: boolean; status: string; products: Product[]; _count: { orders: number; products: number } };
-type RestaurantDraft = { name: string; slug: string; description: string; address: string; contactPhone: string; openingTime: string; closingTime: string; logoUrl: string; coverImageUrl: string; latitude: string; longitude: string };
+type Restaurant = { id: string; name: string; businessCategory: string; slug: string; address: string; description: string; contactPhone: string | null; openingTime: string; closingTime: string; logoUrl: string | null; coverImageUrl: string | null; latitude: number | null; longitude: number | null; isOpen: boolean; status: string; products: Product[]; _count: { orders: number; products: number } };
+type RestaurantDraft = { name: string; businessCategory: string; slug: string; description: string; address: string; contactPhone: string; openingTime: string; closingTime: string; logoUrl: string; coverImageUrl: string; latitude: string; longitude: string };
 type ProductDraft = { name: string; category: string; description: string; price: string; imageUrl: string; stock: string };
 type PlaceSuggestion = { placeId: string; description: string };
 type UploadSignature = { cloudName: string; apiKey: string; timestamp: number; folder: string; signature: string };
-const blankRestaurant: RestaurantDraft = { name: '', slug: '', description: '', address: '', contactPhone: '', openingTime: '09:00', closingTime: '21:00', logoUrl: '', coverImageUrl: '', latitude: '', longitude: '' };
+const blankRestaurant: RestaurantDraft = { name: '', businessCategory: 'RESTAURANT', slug: '', description: '', address: '', contactPhone: '', openingTime: '09:00', closingTime: '21:00', logoUrl: '', coverImageUrl: '', latitude: '', longitude: '' };
 const blankProduct: ProductDraft = { name: '', category: '', description: '', price: '', imageUrl: '', stock: '' };
 const fieldStyle: React.CSSProperties = { width: '100%', minWidth: 0, padding: '11px 12px', border: '1px solid #d9e2e8', borderRadius: 9, background: 'white', color: '#18312b', font: 'inherit' };
 const labelStyle: React.CSSProperties = { display: 'grid', gap: 6, color: '#52645e', fontSize: 13, fontWeight: 600 };
@@ -62,14 +62,14 @@ export default function RestaurantsPage() {
   }, [draft.address, locationConfirmed, ready]);
 
   const restaurantPayload = (value: RestaurantDraft) => ({
-    name: value.name.trim(), description: value.description.trim(), address: value.address.trim(),
+    name: value.name.trim(), businessCategory: value.businessCategory, description: value.description.trim(), address: value.address.trim(),
     contactPhone: value.contactPhone.trim() || null, openingTime: value.openingTime, closingTime: value.closingTime,
     logoUrl: value.logoUrl.trim() || null, coverImageUrl: value.coverImageUrl.trim() || null,
     latitude: value.latitude.trim() ? Number(value.latitude) : null, longitude: value.longitude.trim() ? Number(value.longitude) : null,
   });
   const startEdit = (row: Restaurant) => {
     setLocationSuggestions([]); setLocationConfirmed(row.latitude !== null && row.longitude !== null);
-    setEditingId(row.id); setDraft({ name: row.name, slug: row.slug, description: row.description, address: row.address, contactPhone: row.contactPhone ?? '', openingTime: row.openingTime, closingTime: row.closingTime, logoUrl: row.logoUrl ?? '', coverImageUrl: row.coverImageUrl ?? '', latitude: row.latitude == null ? '' : String(row.latitude), longitude: row.longitude == null ? '' : String(row.longitude) });
+    setEditingId(row.id); setDraft({ name: row.name, businessCategory: row.businessCategory, slug: row.slug, description: row.description, address: row.address, contactPhone: row.contactPhone ?? '', openingTime: row.openingTime, closingTime: row.closingTime, logoUrl: row.logoUrl ?? '', coverImageUrl: row.coverImageUrl ?? '', latitude: row.latitude == null ? '' : String(row.latitude), longitude: row.longitude == null ? '' : String(row.longitude) });
   };
   const selectLocation = async (place: PlaceSuggestion) => {
     setLocationBusy(true); setError('');
@@ -161,8 +161,9 @@ export default function RestaurantsPage() {
     {notice && <p role="status" style={{ padding: 12, borderRadius: 9, background: '#eaf7f1', color: '#176747' }}>{notice}</p>}
     <section style={{ minWidth: 0 }}>
     {activeView === 'create' && <div className="modal-backdrop restaurant-modal-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setActiveView('restaurants'); }}><section className="modal-card restaurant-create-modal" role="dialog" aria-modal="true" aria-labelledby="restaurant-form-title"><form onSubmit={saveRestaurant} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(210px,1fr))', gap: 14, padding: 22 }}>
-      <div style={{ gridColumn: '1/-1', display:'flex',justifyContent:'space-between' }}><div><h2 id="restaurant-form-title" style={{ margin: 0 }}>{editingId ? 'Edit restaurant' : 'Create a restaurant'}</h2><p className="table-subtext">Restaurants start unpublished. Add products and verify the pickup location before publishing.</p></div><Button type="button" variant="outline" onClick={() => setActiveView('restaurants')}>Close</Button></div>
-      <label style={labelStyle}>Restaurant name<input required style={fieldStyle} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} /></label>
+      <div style={{ gridColumn: '1/-1', display:'flex',justifyContent:'space-between' }}><div><h2 id="restaurant-form-title" style={{ margin: 0 }}>{editingId ? 'Edit vendor' : 'Add a vendor'}</h2><p className="table-subtext">Choose the business category, then add its details and verify the pickup location.</p></div><Button type="button" variant="outline" onClick={() => setActiveView('restaurants')}>Close</Button></div>
+      <label style={labelStyle}>Business category<select required style={fieldStyle} value={draft.businessCategory} onChange={e => setDraft({ ...draft, businessCategory: e.target.value })}><option value="RESTAURANT">Restaurant</option><option value="SUPERMARKET">Supermarket</option><option value="GROCERY_STORE">Grocery store</option><option value="BAKERY">Bakery</option><option value="PHARMACY">Pharmacy</option></select></label>
+      <label style={labelStyle}>Vendor name<input required style={fieldStyle} value={draft.name} onChange={e => setDraft({ ...draft, name: e.target.value })} /></label>
       <div className="restaurant-address-field">Restaurant pickup address<input required autoComplete="off" placeholder="Search a Nigerian address or business" style={fieldStyle} value={draft.address} onChange={e => { setDraft({ ...draft, address: e.target.value, latitude: '', longitude: '' }); setLocationConfirmed(false); setError(''); }} />{locationBusy && <small className="table-subtext">Searching for address...</small>}{locationConfirmed && <small className="location-confirmed">Address selected. Map coordinates saved.</small>}{locationSuggestions.length > 0 && <div role="listbox" aria-label="Address suggestions" className="restaurant-address-suggestions">{locationSuggestions.map(place => <button key={place.placeId} type="button" role="option" onClick={() => void selectLocation(place)}>{place.description}</button>)}</div>}</div>
       <label style={labelStyle}>Contact phone<input style={fieldStyle} value={draft.contactPhone} onChange={e => setDraft({ ...draft, contactPhone: e.target.value })} /></label>
       <label style={labelStyle}>Description<input style={fieldStyle} value={draft.description} onChange={e => setDraft({ ...draft, description: e.target.value })} /></label>

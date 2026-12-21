@@ -218,9 +218,10 @@ model PushDevice {
 model Vendor {
   id String @id @default(cuid())
   publicId String @unique @default(dbgenerated("('vendor_'::text || lpad(nextval('vendor_id_seq'::regclass)::text, 3, '0'::text))"))
-  ownerId String @unique
+  ownerId String
   ownerName String @default("")
   name String
+  businessCategory String @default("RESTAURANT")
   slug String @unique
   description String @default("")
   address String
