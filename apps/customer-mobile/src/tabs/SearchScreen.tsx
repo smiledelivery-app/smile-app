@@ -2,15 +2,15 @@ import { AppTextInput as TextInput } from '@makanza/mobile-ui';
 import { AppText as Text } from '@makanza/mobile-ui';
 import { ActivityIndicator, Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Ionicons } from '../components/AppIcon';
-import type { Vendor } from '@makanza/mobile-core';
+import type { Product, Vendor } from '@makanza/mobile-core';
 import { darkColors, lightColors } from '../theme/colors';
 import { customerPalette, customerRadius, customerSpace } from '../theme/customer';
 
 type Props={
-  query:string;recentSearches:string[];vendors:Vendor[];loading:boolean;error:string;dark:boolean;
+  query:string;recentSearches:string[];vendors:Vendor[];products:{product:Product;vendor:Vendor}[];loading:boolean;error:string;dark:boolean;
   onQuery:(value:string)=>void;onSearch:(term?:string)=>void;onBack:()=>void;
   onRecentSearch:(term:string)=>void;onClearRecent:()=>void;
-  onOpen:(vendor:Vendor)=>void;onRetry:()=>void;
+  onOpen:(vendor:Vendor)=>void;onOpenProduct:(vendor:Vendor,productId:string)=>void;onRetry:()=>void;
 };
 const filters=[
   {label:'All',term:''},
@@ -21,7 +21,7 @@ const filters=[
 type FilterName=typeof filters[number]['label']|'';
 const money=(minor:number)=>`₦${(minor/100).toLocaleString('en-NG')}`;
 
-export default function SearchScreen({query,recentSearches,vendors,loading,error,dark,onQuery,onSearch,onBack,onRecentSearch,onClearRecent,onOpen,onRetry}:Props){
+export default function SearchScreen({query,recentSearches,vendors,products,loading,error,dark,onQuery,onSearch,onBack,onRecentSearch,onClearRecent,onOpen,onOpenProduct,onRetry}:Props){
   const c=customerPalette(dark?darkColors:lightColors);
   const s=styles(c);
   const categoryFilter=filters.find(filter=>filter.term!==''&&filter.term===query.trim().toLowerCase());
@@ -74,8 +74,16 @@ export default function SearchScreen({query,recentSearches,vendors,loading,error
       </View>}
       {loading&&!vendors.length?<ActivityIndicator color={c.primary} style={s.loader}/>
       :error&&!vendors.length?<View style={s.state}><Text style={s.stateTitle}>Search is unavailable</Text><Text style={s.stateText}>{error}</Text><Pressable accessibilityRole="button" onPress={onRetry} style={s.retry}><Text style={s.retryText}>Try again</Text></Pressable></View>
-      :!vendors.length?<View style={s.state}><Text style={s.stateTitle}>{query.trim()?'No matches yet':'No places nearby yet'}</Text><Text style={s.stateText}>{query.trim()?'Try another dish, shop, or neighbourhood.':'Try another category or check back later.'}</Text></View>
-      :vendors.map(item=><View key={item.id} style={s.result}>
+      :!vendors.length&&!products.length?<View style={s.state}><Text style={s.stateTitle}>{query.trim()?'No matches yet':'No places nearby yet'}</Text><Text style={s.stateText}>{query.trim()?'Try another dish, shop, or neighbourhood.':'Try another category or check back later.'}</Text></View>
+      :<>
+      {products.length>0&&<><Text style={s.resultsHeading}>Items</Text>{products.map(({product,vendor})=><View key={`${vendor.id}:${product.id}`} style={s.result}>
+        <Pressable accessibilityRole="button" accessibilityHint={`Opens ${product.name} at ${vendor.name}`} onPress={()=>onOpenProduct(vendor,product.id)} style={({pressed})=>[s.resultMain,pressed&&s.pressed]}>
+          {product.imageUrl?<Image source={{uri:product.imageUrl}} style={s.image}/>:<View style={s.imageFallback}><Ionicons name="restaurant-outline" size={21} color={c.primary}/></View>}
+          <View style={s.copy}><Text numberOfLines={2} style={s.name}>{product.name}</Text><Text numberOfLines={1} style={s.productVendor}>{vendor.name}</Text><View style={s.metaRow}><Text style={s.productPrice}>{money(product.priceMinor)}</Text><Text style={s.meta}> · {product.category}</Text></View></View>
+        </Pressable>
+        <Pressable accessibilityRole="button" accessibilityLabel={`Choose ${product.name}`} onPress={()=>onOpenProduct(vendor,product.id)} style={s.addButton}><Ionicons name="add" size={19} color="#ffffff"/></Pressable>
+      </View>)}</>}
+      {vendors.length>0&&<><Text style={s.resultsHeading}>{products.length?'Places':'Results'}</Text>{vendors.map(item=><View key={item.id} style={s.result}>
         <Pressable accessibilityRole="button" accessibilityHint={`Opens the ${item.name} menu`} onPress={()=>onOpen(item)} style={({pressed})=>[s.resultMain,pressed&&s.pressed]}>
           {item.image?<Image source={{uri:item.image}} style={s.image}/>:<View style={s.imageFallback}><Ionicons name="storefront-outline" size={21} color={c.primary}/></View>}
           <View style={s.copy}>
@@ -90,7 +98,8 @@ export default function SearchScreen({query,recentSearches,vendors,loading,error
         <Pressable accessibilityRole="button" accessibilityLabel={`View ${item.name}`} onPress={()=>onOpen(item)} style={s.addButton}>
           <Ionicons name="add" size={19} color="#ffffff"/>
         </Pressable>
-      </View>)}
+      </View>)}</>}
+      </>}
       {error&&vendors.length>0?<Text style={s.softError}>{error}</Text>:null}
     </ScrollView>
   </View>;
@@ -110,6 +119,7 @@ const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   filterText:{fontSize:11,fontWeight:'700',color:c.ink},
   filterTextSelected:{color:'#ffffff'},
   results:{flex:1},
+  resultsHeading:{fontSize:15,lineHeight:20,fontWeight:'900',color:c.ink,paddingHorizontal:customerSpace.lg,paddingTop:customerSpace.md,paddingBottom:customerSpace.xs},
   recentSection:{paddingTop:customerSpace.xs,paddingBottom:customerSpace.xs},
   recentHeading:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',paddingHorizontal:customerSpace.lg,marginBottom:customerSpace.sm},
   recentTitle:{fontSize:13,lineHeight:18,fontWeight:'800',color:c.ink},
@@ -117,16 +127,18 @@ const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   recentList:{flexDirection:'row',flexWrap:'wrap',paddingHorizontal:customerSpace.lg,gap:8},
   recentChip:{minHeight:32,flexDirection:'row',alignItems:'center',gap:6,paddingHorizontal:10,borderWidth:1,borderColor:c.border,borderRadius:customerRadius.pill,backgroundColor:c.surface},
   recentText:{fontSize:10,fontWeight:'600',color:c.ink},
-  result:{minHeight:74,flexDirection:'row',alignItems:'center',gap:10,paddingHorizontal:customerSpace.lg,paddingVertical:6,borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:c.border},
-  resultMain:{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:10},
-  image:{width:56,height:56,borderRadius:customerRadius.sm,backgroundColor:c.surfaceAlt},
-  imageFallback:{width:56,height:56,borderRadius:customerRadius.sm,alignItems:'center',justifyContent:'center',backgroundColor:c.primarySoft},
-  copy:{flex:1,minWidth:0},
+  result:{minHeight:128,flexDirection:'row',alignItems:'center',gap:12,paddingHorizontal:customerSpace.lg,paddingVertical:9,borderBottomWidth:StyleSheet.hairlineWidth,borderBottomColor:c.border,backgroundColor:c.surface},
+  resultMain:{flex:1,minWidth:0,flexDirection:'row',alignItems:'center',gap:13},
+  image:{width:118,height:110,borderRadius:customerRadius.md,backgroundColor:c.surfaceAlt},
+  imageFallback:{width:118,height:110,borderRadius:customerRadius.md,alignItems:'center',justifyContent:'center',backgroundColor:c.primarySoft},
+  copy:{flex:1,minWidth:0,justifyContent:'center'},
   name:{fontSize:13,lineHeight:18,fontWeight:'800',color:c.ink},
+  productVendor:{fontSize:11,lineHeight:15,color:c.muted,marginTop:3},
+  productPrice:{fontSize:13,lineHeight:17,fontWeight:'900',color:c.primary},
   metaRow:{flexDirection:'row',alignItems:'center',gap:4,marginTop:4},
   meta:{flexShrink:1,fontSize:9,lineHeight:14,color:c.ink},
   demo:{fontSize:8,lineHeight:12,fontWeight:'900',letterSpacing:.6,color:c.accent,marginTop:3},
-  addButton:{width:30,height:30,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.pill,backgroundColor:c.primary},
+  addButton:{width:34,height:34,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.pill,backgroundColor:c.primary},
   loader:{margin:28},
   state:{alignItems:'center',padding:22,marginHorizontal:customerSpace.lg,marginTop:8,borderRadius:customerRadius.lg,backgroundColor:c.surface},
   stateTitle:{fontSize:14,fontWeight:'800',color:c.ink},

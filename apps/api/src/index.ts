@@ -1570,6 +1570,32 @@ app.get('/api/v1/vendors/:vendorId/products',optionalUser,async (req:AuthRequest
   } catch(error) { return next(error); }
 });
 
+app.get('/api/v1/products/search',optionalUser,async(req:AuthRequest,res,next)=>{
+  const input=z.object({q:z.string().trim().min(1).max(100)}).safeParse(req.query);
+  if(!input.success)return res.status(400).json({error:{code:'INVALID_QUERY',message:'Enter a product name to search.'}});
+  const raw=input.data.q;
+  const normalized=raw.toLowerCase().replace(/\s+/g,' ');
+  const terms=new Set([normalized]);
+  if(/\bspageth?i?t\b/.test(normalized)||/\bspagetti\b/.test(normalized))terms.add('spaghetti');
+  try{
+    const isDemo=req.auth?.demoAccess===true;
+    const where:Prisma.ProductWhereInput={available:true,isDemo,vendor:{status:VendorStatus.APPROVED,isOpen:true,isDemo},OR:[...terms].flatMap(term=>[
+      {name:{contains:term,mode:'insensitive' as const}},
+      {description:{contains:term,mode:'insensitive' as const}},
+      {category:{contains:term,mode:'insensitive' as const}},
+    ])};
+    const [products,paymentSettings]=await Promise.all([
+      prisma.product.findMany({where,orderBy:{name:'asc'},take:60,include:{vendor:{select:{id:true,name:true,address:true,logoUrl:true,coverImageUrl:true,isDemo:true,fulfillmentMode:true,latitude:true,longitude:true,products:{where:{available:true},select:{category:true},take:1}}}}}),
+      getPaymentFeeSettings(),
+    ]);
+    const data=products.map(({vendor,...product})=>({
+      product:{id:product.id,name:product.name,description:product.description,category:product.category,priceMinor:product.priceMinor,imageUrl:product.imageUrl,stock:product.stock},
+      vendor:{id:vendor.id,name:vendor.name,description:'',address:vendor.address,logoUrl:vendor.logoUrl,coverImageUrl:vendor.coverImageUrl,isOpen:true,isDemo:vendor.isDemo,fulfillmentMode:vendor.fulfillmentMode,latitude:vendor.latitude===null?null:Number(vendor.latitude),longitude:vendor.longitude===null?null:Number(vendor.longitude),cuisine:vendor.products[0]?.category??'Local store',neighborhood:vendor.address,eta:'Estimate at checkout',fee:Math.round(paymentSettings.baseDeliveryFeeMinor/100),rating:null,image:vendor.coverImageUrl??vendor.logoUrl??'',open:true,demo:vendor.isDemo},
+    }));
+    return res.json({data});
+  }catch(error){return next(error);}
+});
+
 const orderItemsSchema = z.array(z.object({productId:z.string().min(1),quantity:z.number().int().min(1).max(20),addons:z.array(z.object({addonId:z.string().min(1),quantity:z.number().int().min(1).max(20)})).max(20).optional()})).min(1).max(30);
 const quoteOrderSchema = z.object({vendorId:z.string().min(1),addressId:z.string().min(1),items:orderItemsSchema}).refine(v=>new Set(v.items.map(x=>x.productId)).size===v.items.length,{message:'Each product may appear only once.'}).refine(v=>v.items.every(item=>new Set((item.addons??[]).map(addon=>addon.addonId)).size===(item.addons??[]).length),{message:'Each product extra may appear only once per item.'});
 const createOrderSchema = z.object({vendorId:z.string().min(1),addressId:z.string().min(1),vendorNotes:z.string().trim().max(500).optional(),riderNotes:z.string().trim().max(500).optional(),deliveryNotes:z.string().trim().max(500).optional(),idempotencyKey:z.string().uuid(),items:orderItemsSchema}).refine(v=>new Set(v.items.map(x=>x.productId)).size===v.items.length,{message:'Each product may appear only once.'}).refine(v=>v.items.every(item=>new Set((item.addons??[]).map(addon=>addon.addonId)).size===(item.addons??[]).length),{message:'Each product extra may appear only once per item.'});

@@ -39,7 +39,7 @@ export function VendorStoreProfileForm({token,profile,authorized,colors,onAuthor
     try{
       const permission=await ImagePicker.requestMediaLibraryPermissionsAsync();
       if(!permission.granted)throw new Error('Allow photo library access to choose a store image.');
-      const result=await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],allowsEditing:true,aspect:kind==='logo'?[1,1]:[16,9],quality:0.82});
+      const result=await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],allowsEditing:false,quality:0.82});
       if(result.canceled)return;
       const asset=result.assets[0];if(!asset)return;
       setMediaBusy(kind);

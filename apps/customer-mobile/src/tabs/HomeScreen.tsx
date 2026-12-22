@@ -81,7 +81,7 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
   const c=customerPalette(dark?darkColors:lightColors);
   const s=styles(c);
   const {width:screenWidth}=useWindowDimensions();
-  const featuredVendorWidth=Math.min(240,(screenWidth-customerSpace.lg*2-12)/2);
+  const featuredVendorWidth=Math.min(270,screenWidth-customerSpace.lg*2-24);
   const heroCardWidth=screenWidth-customerSpace.lg*2;
   const heroCardStride=heroCardWidth-20;
   const heroCarouselRef=useRef<ScrollView>(null);
@@ -122,7 +122,6 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
     {key:'hero',type:'hero'},
     {key:'sections',type:'sections'},
     {key:'nearby',type:'nearby'},
-    ...vendors.map(vendor=>({key:`vendor:${vendor.id}`,type:'vendor' as const,vendor})),
   ];
 
   return <FlatList
@@ -202,12 +201,15 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
           {popularLoading&&!popularProducts.length?<ActivityIndicator color={c.primary} style={s.loader}/>
           :popularProducts.length===0?(popularError?<View style={s.inlineState}><Ionicons name="alert-circle-outline" size={19} color={c.danger}/><Text style={s.inlineStateText}>{popularError}</Text></View>
           :<View style={s.emptyState}><View accessibilityRole="image" accessibilityLabel="Empty basket illustration" style={s.emptyBasket}><EmptyBasketIllustration primary={c.primary} accent={c.accent}/></View><Text style={s.stateTitle}>No popular dishes yet</Text><Text style={s.stateText}>Dishes will appear here as nearby kitchens add their menus.</Text></View>)
-          :<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.popularList}>
-            {popularProducts.slice(0,12).map(entry=><Pressable key={`${entry.vendor.id}:${entry.product.id}`} accessibilityRole="button" accessibilityHint={`Browse ${entry.vendor.name}'s menu`} onPress={()=>onOpen(entry.vendor)} style={s.popularCard}>
-              <SafeItemImage productImage={entry.product.imageUrl} storeImage={entry.vendor.image} style={s.popularImage} fallbackStyle={s.popularFallback} iconColor={c.primary} iconSize={24}/>
-              <View style={s.popularDetails}><View><Text numberOfLines={2} style={s.popularName}>{entry.product.name}</Text><Text numberOfLines={1} style={s.popularVendor}>{entry.vendor.name}</Text></View><View style={s.popularFooter}><Text style={s.popularPrice}>{money(entry.product.priceMinor)}</Text><Pressable accessibilityRole="button" accessibilityLabel={`Choose ${entry.product.name}`} onPress={event=>{event.stopPropagation();onOpenProduct(entry.vendor,entry.product.id);}} style={s.popularAdd}><Ionicons name="add" size={17} color={c.onPrimary}/></Pressable></View></View>
+          :<View style={s.popularHeroList}>
+            {popularProducts.slice(0,12).map(entry=><Pressable key={`${entry.vendor.id}:${entry.product.id}`} accessibilityRole="button" accessibilityHint={`Browse ${entry.vendor.name}'s menu`} onPress={()=>onOpen(entry.vendor)} style={s.popularHeroCard}>
+              <View style={s.popularHeroImageWrap}>
+                <SafeItemImage productImage={entry.product.imageUrl} storeImage={entry.vendor.image} style={s.popularHeroImage} fallbackStyle={s.popularHeroFallback} iconColor={c.primary} iconSize={28}/>
+                <View style={s.vendorRatingBadge}><Ionicons name="star" size={12} color={c.accent}/><Text style={s.ratingText}>{entry.vendor.rating?.toFixed(1)??'New'}</Text></View>
+              </View>
+              <View style={s.popularHeroDetails}><Text numberOfLines={1} style={s.popularName}>{entry.product.name}</Text><Text numberOfLines={1} style={s.popularVendor}>{entry.vendor.name}</Text><View style={s.popularFooter}><Text style={s.popularPrice}>{money(entry.product.priceMinor)}</Text><Pressable accessibilityRole="button" accessibilityLabel={`Choose ${entry.product.name}`} onPress={event=>{event.stopPropagation();onOpenProduct(entry.vendor,entry.product.id);}} style={s.popularAdd}><Ionicons name="add" size={17} color={c.onPrimary}/></Pressable></View></View>
             </Pressable>)}
-          </ScrollView>}
+          </View>}
           {popularError&&popularProducts.length>0?<Text style={s.softError}>{popularError}</Text>:null}
         </View>
       </>;
@@ -217,18 +219,25 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
         {loading&&!vendors.length?<ActivityIndicator color={c.primary} style={s.loader}/>
         :error==='__startup__'&&!vendors.length?<View style={s.state}><Text style={s.stateTitle}>Connecting to Smile</Text><Text style={s.stateText}>We’re getting things ready. Try again in a moment.</Text><Pressable accessibilityRole="button" onPress={onRetry} style={s.retry}><Text style={s.retryText}>Try again</Text></Pressable></View>
         :error&&!vendors.length?<View style={s.state}><View style={s.stateIcon}><Ionicons name="alert-circle-outline" size={22} color={c.danger}/></View><Text style={s.stateTitle}>Places didn’t load</Text><Text style={s.stateText}>{error}</Text><Pressable accessibilityRole="button" onPress={onRetry} style={s.retry}><Text style={s.retryText}>Try again</Text></Pressable></View>
-        :!vendors.length?<View style={s.state}><View accessibilityRole="image" accessibilityLabel="Empty basket illustration" style={s.emptyBasket}><EmptyBasketIllustration primary={c.primary} accent={c.accent}/></View><Text style={s.stateTitle}>No places nearby yet</Text><Text style={s.stateText}>Try another category or check back later.</Text></View>:null}
+        :!vendors.length?<View style={s.state}><View accessibilityRole="image" accessibilityLabel="Empty basket illustration" style={s.emptyBasket}><EmptyBasketIllustration primary={c.primary} accent={c.accent}/></View><Text style={s.stateTitle}>No places nearby yet</Text><Text style={s.stateText}>Try another category or check back later.</Text></View>
+        :<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.nearbyCards}>{vendors.map(vendor=><Pressable key={vendor.id} accessibilityRole="button" accessibilityHint={`Opens the ${vendor.name} menu`} onPress={()=>onOpen(vendor)} style={({pressed})=>[s.nearbyCard,pressed&&s.pressed]}>
+          <View style={s.nearbyImageWrap}><SafeItemImage storeImage={vendor.image} style={s.nearbyImage} fallbackStyle={s.nearbyFallback} iconColor={c.primary} icon="storefront-outline" iconSize={25}/><View style={s.vendorRatingBadge}><Ionicons name="star" size={12} color={c.accent}/><Text style={s.ratingText}>{vendor.rating?.toFixed(1)??'New'}</Text></View><Pressable accessibilityRole="button" accessibilityLabel={`${favoriteVendorIds.includes(vendor.id)?'Remove':'Add'} ${vendor.name} ${favoriteVendorIds.includes(vendor.id)?'from':'to'} favourites`} onPress={event=>{event.stopPropagation();onToggleFavorite(vendor.id);}} style={s.vendorFavorite}><Ionicons name={favoriteVendorIds.includes(vendor.id)?'heart':'heart-outline'} size={18} color={favoriteVendorIds.includes(vendor.id)?c.danger:c.ink}/></Pressable></View>
+          <View style={s.nearbyDetails}><Text style={s.vendorTitle} numberOfLines={1}>{vendor.name}</Text><Text style={s.meta} numberOfLines={1}>{vendor.cuisine} · {vendor.neighborhood}</Text><Text style={s.deliveryMeta} numberOfLines={1}>{travelText(vendor,userLocation)} · {money(vendor.fee*100)} delivery</Text></View>
+        </Pressable>)}</ScrollView>}
       </>;
 
       return <Pressable accessibilityRole="button" accessibilityHint={`Opens the ${item.vendor.name} menu`} onPress={()=>onOpen(item.vendor)} style={({pressed})=>[s.vendorRow,pressed&&s.pressed]}>
-        <SafeItemImage storeImage={item.vendor.image} style={s.vendorImage} fallbackStyle={s.vendorFallback} iconColor={c.primary} icon="storefront-outline" iconSize={23}/>
+        <View style={s.vendorImageWrap}>
+          <SafeItemImage storeImage={item.vendor.image} style={s.vendorImage} fallbackStyle={s.vendorFallback} iconColor={c.primary} icon="storefront-outline" iconSize={28}/>
+          <View style={s.vendorRatingBadge}><Ionicons name="star" size={12} color={c.accent}/><Text style={s.ratingText}>{item.vendor.rating?.toFixed(1)??'New'}</Text></View>
+          <Pressable accessibilityRole="button" accessibilityLabel={`${favoriteVendorIds.includes(item.vendor.id)?'Remove':'Add'} ${item.vendor.name} ${favoriteVendorIds.includes(item.vendor.id)?'from':'to'} favourites`} onPress={event=>{event.stopPropagation();onToggleFavorite(item.vendor.id);}} style={s.vendorFavorite}><Ionicons name={favoriteVendorIds.includes(item.vendor.id)?'heart':'heart-outline'} size={19} color={favoriteVendorIds.includes(item.vendor.id)?c.danger:c.ink}/></Pressable>
+        </View>
         <View style={s.vendorCopy}>
-          <View style={s.vendorTitleRow}><Text style={s.vendorTitle} numberOfLines={1}>{item.vendor.name}</Text><View style={s.rating}><Ionicons name="star" size={12} color={c.accent}/><Text style={s.ratingText}>{item.vendor.rating?.toFixed(1)??'New'}</Text></View></View>
+          <View style={s.vendorTitleRow}><Text style={s.vendorTitle} numberOfLines={1}>{item.vendor.name}</Text><Ionicons name="chevron-forward" size={18} color={c.muted}/></View>
           <Text style={s.meta} numberOfLines={1}>{item.vendor.cuisine} · {item.vendor.neighborhood}</Text>
           <Text style={s.deliveryMeta} numberOfLines={1}>{travelText(item.vendor,userLocation)} · {money(item.vendor.fee*100)} delivery</Text>
           {item.vendor.demo&&<Text style={s.demoTag}>DEMO KITCHEN</Text>}
         </View>
-        <Ionicons name="chevron-forward" size={19} color={c.muted}/>
       </Pressable>;
     }}
     ListFooterComponent={<>
@@ -288,8 +297,8 @@ const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   sectionSubtitle:{fontSize:10,lineHeight:15,color:c.muted,marginTop:3},
   seeAll:{fontSize:12,fontWeight:'800',color:c.primary},
   featuredList:{paddingHorizontal:customerSpace.lg,gap:11},
-  featuredCard:{overflow:'hidden',borderWidth:1,borderColor:c.border,borderRadius:customerRadius.md,backgroundColor:c.surface},
-  featuredImageWrap:{height:108,position:'relative',backgroundColor:c.surfaceAlt},
+  featuredCard:{overflow:'hidden',borderWidth:1,borderColor:c.border,borderRadius:customerRadius.lg,backgroundColor:c.surface},
+  featuredImageWrap:{height:132,position:'relative',backgroundColor:c.surfaceAlt},
   featuredImage:{width:'100%',height:'100%',backgroundColor:c.surfaceAlt},
   imageFallback:{width:'100%',height:'100%',alignItems:'center',justifyContent:'center',backgroundColor:c.primarySoft},
   featuredDetails:{paddingHorizontal:12,paddingTop:10,paddingBottom:12},
@@ -307,6 +316,12 @@ const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   popularFallback:{width:'100%',height:112,alignItems:'center',justifyContent:'center',backgroundColor:c.primarySoft},
   popularDetails:{flex:1,minWidth:0,justifyContent:'space-between',paddingHorizontal:12,paddingTop:10,paddingBottom:11},
   popularFooter:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},
+  popularHeroList:{gap:customerSpace.md},
+  popularHeroCard:{overflow:'hidden',marginHorizontal:customerSpace.lg,marginTop:0,borderWidth:1,borderColor:c.border,borderRadius:customerRadius.lg,backgroundColor:c.surface},
+  popularHeroImageWrap:{height:174,position:'relative',backgroundColor:c.surfaceAlt},
+  popularHeroImage:{width:'100%',height:'100%',backgroundColor:c.surfaceAlt},
+  popularHeroFallback:{width:'100%',height:'100%',alignItems:'center',justifyContent:'center',backgroundColor:c.primarySoft},
+  popularHeroDetails:{paddingHorizontal:14,paddingTop:11,paddingBottom:13},
   popularName:{fontSize:13,lineHeight:17,fontWeight:'800',color:c.ink},
   popularVendor:{fontSize:11,lineHeight:15,color:c.muted,marginTop:3},
   popularPrice:{fontSize:15,lineHeight:18,fontWeight:'900',color:c.primary,marginTop:5},
@@ -314,10 +329,19 @@ const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   inlineStateText:{flex:1,fontSize:11,lineHeight:16,color:c.muted},
   softError:{fontSize:10,lineHeight:15,color:c.danger,marginHorizontal:customerSpace.lg,marginTop:8},
   count:{fontSize:10,lineHeight:15,color:c.muted},
-  vendorRow:{minHeight:76,flexDirection:'row',alignItems:'center',gap:10,paddingVertical:8,marginHorizontal:customerSpace.lg,marginTop:0,borderBottomWidth:1,borderBottomColor:c.border,backgroundColor:c.surface},
-  vendorImage:{width:50,height:50,borderRadius:customerRadius.sm,backgroundColor:c.surfaceAlt},
-  vendorFallback:{width:50,height:50,borderRadius:customerRadius.sm,alignItems:'center',justifyContent:'center',backgroundColor:c.primarySoft},
-  vendorCopy:{flex:1,minWidth:0},
+  vendorRow:{overflow:'hidden',marginHorizontal:customerSpace.lg,marginTop:0,borderWidth:1,borderColor:c.border,borderRadius:customerRadius.lg,backgroundColor:c.surface},
+  vendorImageWrap:{height:174,position:'relative',backgroundColor:c.surfaceAlt},
+  vendorImage:{width:'100%',height:'100%',backgroundColor:c.surfaceAlt},
+  vendorFallback:{width:'100%',height:'100%',alignItems:'center',justifyContent:'center',backgroundColor:c.primarySoft},
+  vendorRatingBadge:{position:'absolute',left:10,bottom:10,flexDirection:'row',alignItems:'center',gap:4,paddingHorizontal:8,paddingVertical:5,borderRadius:customerRadius.pill,backgroundColor:c.surface},
+  vendorFavorite:{position:'absolute',right:10,top:10,width:36,height:36,alignItems:'center',justifyContent:'center',borderRadius:18,backgroundColor:c.surface},
+  vendorCopy:{minWidth:0,paddingHorizontal:14,paddingTop:11,paddingBottom:13},
+  nearbyCards:{paddingHorizontal:customerSpace.lg,gap:10},
+  nearbyCard:{width:268,overflow:'hidden',borderWidth:1,borderColor:c.border,borderRadius:customerRadius.md,backgroundColor:c.surface},
+  nearbyImageWrap:{height:112,position:'relative',backgroundColor:c.surfaceAlt},
+  nearbyImage:{width:'100%',height:'100%',backgroundColor:c.surfaceAlt},
+  nearbyFallback:{width:'100%',height:'100%',alignItems:'center',justifyContent:'center',backgroundColor:c.primarySoft},
+  nearbyDetails:{paddingHorizontal:12,paddingTop:10,paddingBottom:12},
   demoTag:{fontSize:8,lineHeight:12,fontWeight:'900',letterSpacing:.7,color:c.accent,marginTop:5},
   pressed:{opacity:.82},
   loader:{margin:20},
