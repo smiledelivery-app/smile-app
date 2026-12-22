@@ -56,7 +56,7 @@ export function useRafiqFonts(): { fontsLoaded: boolean; fontError: Error | null
 
 type AppTextProps = TextProps & { family?: FontFamily };
 
-const APP_TYPE_SCALE = 0.9;
+const APP_TYPE_SCALE = 1.05;
 const MIN_TEXT_SIZE = 9;
 function scaledTypography(style:TextStyle|undefined,defaultSize=14):TextStyle{
   const fontSize=typeof style?.fontSize==='number'?style.fontSize:defaultSize;

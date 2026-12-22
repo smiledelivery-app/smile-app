@@ -235,7 +235,7 @@ export default function App(){
 
   const requestLoginOtp=async(channel:'sms'|'whatsapp'):Promise<boolean>=>{
     setBusy('login-otp');setError('');
-    try{await api.post('/auth/login/otp/request',{identifier:email.trim(),channel});setNotice(`Sign-in code sent by ${channel==='sms'?'SMS':'WhatsApp'} and email.`);return true;}
+    try{await api.post('/auth/login/otp/request',{identifier:email.trim(),channel});setNotice(channel==='sms'?'Check your SMS or email for the code.':'Check your WhatsApp or email for the code.');return true;}
     catch(e){setError(e instanceof Error?e.message:'Could not request a sign-in code.');return false;}
     finally{setBusy('');}
   };
