@@ -12,7 +12,7 @@ import { darkColors, lightColors } from '../theme/colors';
 
 type PopularProduct={product:Product;vendor:Vendor};
 type UserLocation={latitude:number;longitude:number};
-type Props={vendors:Vendor[];userLocation:UserLocation|null;popularProducts:PopularProduct[];popularLoading:boolean;popularError:string;loading:boolean;error:string;query:string;dark:boolean;customerName?:string;favoriteVendorIds:string[];onToggleFavorite:(vendorId:string)=>void;onQuery:(value:string)=>void;onSearch:(term?:string)=>void;onOpen:(vendor:Vendor)=>void;onOpenProduct:(vendor:Vendor,productId:string)=>void;onRetry:()=>void};
+type Props={vendors:Vendor[];userLocation:UserLocation|null;popularProducts:PopularProduct[];popularLoading:boolean;popularError:string;loading:boolean;error:string;query:string;dark:boolean;customerName?:string;favoriteVendorIds:string[];onToggleFavorite:(vendorId:string)=>void;onQuery:(value:string)=>void;onSearch:(term?:string)=>void;onOpen:(vendor:Vendor)=>void;onOpenProduct:(vendor:Vendor,productId:string)=>void;onRetry:()=>void;onPickup:()=>void};
 type HomeListRow=
   |{key:string;type:'hero'}
   |{key:string;type:'search'}
@@ -20,12 +20,12 @@ type HomeListRow=
   |{key:string;type:'sections'}
   |{key:'nearby';type:'nearby'}
   |{key:string;type:'vendor';vendor:Vendor};
-type Category={name:'Restaurants'|'Groceries'|'Pharmacy'|'More';term:string;icon:'silverware-fork-knife'|'cart-outline'|'medical-bag'|'dots-horizontal'};
+type Category={name:'Restaurants'|'Groceries'|'Pharmacy'|'Pickup';term:string;icon:'silverware-fork-knife'|'cart-outline'|'medical-bag'|'package-variant-closed'};
 const categories:Category[]=[
   {name:'Restaurants',term:'restaurant',icon:'silverware-fork-knife'},
   {name:'Groceries',term:'groceries',icon:'cart-outline'},
   {name:'Pharmacy',term:'pharmacy',icon:'medical-bag'},
-  {name:'More',term:'',icon:'dots-horizontal'},
+  {name:'Pickup',term:'',icon:'package-variant-closed'},
 ];
 const money=(minor:number)=>`₦${(minor/100).toLocaleString('en-NG')}`;
 
@@ -77,7 +77,7 @@ function travelText(vendor:Vendor,userLocation:UserLocation|null){
   return km===null?`${eta} · distance unavailable`:`${eta} · about ${km.toFixed(1)} km`;
 }
 
-export default function HomeScreen({vendors,userLocation,popularProducts,popularLoading,popularError,loading,error,query,dark,customerName,favoriteVendorIds,onToggleFavorite,onQuery,onSearch,onOpen,onOpenProduct,onRetry}:Props){
+export default function HomeScreen({vendors,userLocation,popularProducts,popularLoading,popularError,loading,error,query,dark,customerName,favoriteVendorIds,onToggleFavorite,onQuery,onSearch,onOpen,onOpenProduct,onRetry,onPickup}:Props){
   const c=customerPalette(dark?darkColors:lightColors);
   const s=styles(c);
   const {width:screenWidth}=useWindowDimensions();
@@ -110,6 +110,7 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
 
   const search=()=>onSearch(query);
   const selectCategory=(category:Category)=>{
+    if(category.name==='Pickup'){onPickup();return;}
     setSelectedCategory(category.name);
     onQuery(category.term);
     onSearch(category.term);
@@ -204,8 +205,7 @@ export default function HomeScreen({vendors,userLocation,popularProducts,popular
           :<ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={s.popularList}>
             {popularProducts.slice(0,12).map(entry=><Pressable key={`${entry.vendor.id}:${entry.product.id}`} accessibilityRole="button" accessibilityHint={`Browse ${entry.vendor.name}'s menu`} onPress={()=>onOpen(entry.vendor)} style={s.popularCard}>
               <SafeItemImage productImage={entry.product.imageUrl} storeImage={entry.vendor.image} style={s.popularImage} fallbackStyle={s.popularFallback} iconColor={c.primary} iconSize={24}/>
-              <View style={s.popularDetails}><Text numberOfLines={2} style={s.popularName}>{entry.product.name}</Text><Text numberOfLines={1} style={s.popularVendor}>{entry.vendor.name}</Text><Text style={s.popularPrice}>{money(entry.product.priceMinor)}</Text></View>
-              <Pressable accessibilityRole="button" accessibilityLabel={`Choose ${entry.product.name}`} onPress={event=>{event.stopPropagation();onOpenProduct(entry.vendor,entry.product.id);}} style={s.popularAdd}><Ionicons name="add" size={17} color={c.onPrimary}/></Pressable>
+              <View style={s.popularDetails}><View><Text numberOfLines={2} style={s.popularName}>{entry.product.name}</Text><Text numberOfLines={1} style={s.popularVendor}>{entry.vendor.name}</Text></View><View style={s.popularFooter}><Text style={s.popularPrice}>{money(entry.product.priceMinor)}</Text><Pressable accessibilityRole="button" accessibilityLabel={`Choose ${entry.product.name}`} onPress={event=>{event.stopPropagation();onOpenProduct(entry.vendor,entry.product.id);}} style={s.popularAdd}><Ionicons name="add" size={17} color={c.onPrimary}/></Pressable></View></View>
             </Pressable>)}
           </ScrollView>}
           {popularError&&popularProducts.length>0?<Text style={s.softError}>{popularError}</Text>:null}
@@ -302,10 +302,11 @@ const styles=(c:ReturnType<typeof customerPalette>)=>StyleSheet.create({
   meta:{fontSize:10,lineHeight:15,color:c.muted,marginTop:4},
   deliveryMeta:{fontSize:10,lineHeight:15,fontWeight:'700',color:c.primary,marginTop:5},
   popularList:{paddingHorizontal:customerSpace.lg,paddingBottom:2,gap:10},
-  popularCard:{width:268,minHeight:108,flexDirection:'row',alignItems:'center',gap:10,overflow:'hidden',padding:10,borderWidth:1,borderColor:c.border,borderRadius:customerRadius.md,backgroundColor:c.surface},
-  popularImage:{width:78,height:86,borderRadius:customerRadius.sm,backgroundColor:c.surfaceAlt},
-  popularFallback:{width:78,height:86,alignItems:'center',justifyContent:'center',borderRadius:customerRadius.sm,backgroundColor:c.primarySoft},
-  popularDetails:{flex:1,minWidth:0,paddingVertical:5},
+  popularCard:{width:268,height:246,flexDirection:'column',alignItems:'stretch',overflow:'hidden',borderWidth:1,borderColor:c.border,borderRadius:customerRadius.md,backgroundColor:c.surface},
+  popularImage:{width:'100%',height:148,backgroundColor:c.surfaceAlt},
+  popularFallback:{width:'100%',height:148,alignItems:'center',justifyContent:'center',backgroundColor:c.primarySoft},
+  popularDetails:{flex:1,minWidth:0,justifyContent:'space-between',paddingHorizontal:12,paddingTop:10,paddingBottom:11},
+  popularFooter:{flexDirection:'row',alignItems:'center',justifyContent:'space-between',gap:8},
   popularName:{fontSize:13,lineHeight:17,fontWeight:'800',color:c.ink},
   popularVendor:{fontSize:11,lineHeight:15,color:c.muted,marginTop:3},
   popularPrice:{fontSize:15,lineHeight:18,fontWeight:'900',color:c.primary,marginTop:5},

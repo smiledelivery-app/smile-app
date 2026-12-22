@@ -114,6 +114,7 @@ model User {
   vendors      Vendor[]
   rider        RiderProfile?
   orders       Order[]
+  pickupRequests PickupRequest[]
   sessions     Session[]
   auditLogs    AuditLog[]
   wallets Wallet[]
@@ -325,6 +326,53 @@ model Order {
   @@index([vendorId,status])
 }
 
+enum PickupRequestStatus {
+  PENDING_PAYMENT
+  REQUESTED
+  ACCEPTED
+  RIDER_ASSIGNED
+  PICKED_UP
+  DELIVERED
+  CANCELLED
+}
+
+model PickupRequest {
+  id String @id @default(cuid())
+  displayNumber Int @unique @default(autoincrement())
+  customerId String
+  status PickupRequestStatus @default(PENDING_PAYMENT)
+  isDemo Boolean @default(false)
+  paymentStatus String @default("PENDING")
+  paymentReference String? @unique
+  paidAt DateTime?
+  itemDescription String @db.VarChar(1000)
+  imageUrl String? @db.VarChar(2048)
+  pickupContactName String @db.VarChar(120)
+  pickupContactPhone String @db.VarChar(32)
+  deliveryContactName String @db.VarChar(120)
+  deliveryContactPhone String @db.VarChar(32)
+  pickupAddress String @db.VarChar(500)
+  pickupLatitude Float
+  pickupLongitude Float
+  deliveryAddress String @db.VarChar(500)
+  deliveryLatitude Float
+  deliveryLongitude Float
+  distanceMeters Int
+  deliveryFeeMinor Int
+  deliveryOtpHash String?
+  deliveryOtpSentAt DateTime?
+  deliveryVerifiedAt DateTime?
+  deliveryProofAttempts Int @default(0)
+  assignedRiderId String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  customer User @relation(fields:[customerId], references:[id], onDelete:Cascade)
+  assignedRider RiderProfile? @relation(fields:[assignedRiderId], references:[id], onDelete:SetNull)
+  @@index([customerId,createdAt])
+  @@index([status,createdAt])
+  @@index([assignedRiderId,status])
+}
+
 model OrderItem {
   id String @id @default(cuid())
   orderId String
@@ -493,6 +541,7 @@ model RiderProfile {
   location RiderLocation?
   offers RiderOffer[]
   deliveries Delivery[]
+  pickupRequests PickupRequest[]
   errandPurchases ErrandPurchaseTransfer[]
   reviews OrderReview[]
   appeals RiderAppeal[]

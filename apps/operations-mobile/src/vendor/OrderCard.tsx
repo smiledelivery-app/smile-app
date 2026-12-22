@@ -125,7 +125,7 @@ export default function OrderCard({ order, products = [], busy, colors, onAction
         </Text>
         <Text style={s.items}>{items}</Text>
       </View>
-      {order.vendorNotes?.trim()&&<View style={s.pickupPanel}><Text style={s.pickupLabel}>CUSTOMER NOTE FOR YOUR KITCHEN</Text><Text style={s.pickupCopy}>{order.vendorNotes}</Text></View>}
+      {order.vendorNotes?.trim()&&<View accessibilityLabel="Customer note for your kitchen" style={s.customerNote}><View style={s.customerNoteHeading}><View style={s.customerNoteIcon}><Ionicons name="chatbox-ellipses" size={17} color={colors.green}/></View><Text style={s.customerNoteLabel}>CUSTOMER NOTE · FOR YOUR KITCHEN</Text></View><Text selectable style={s.customerNoteText}>{order.vendorNotes}</Text></View>}
 
       {showProgress && progressStep > 0 && (
         <View style={s.progressTrack}>
@@ -156,7 +156,7 @@ export default function OrderCard({ order, products = [], busy, colors, onAction
           </View>
           <Text style={s.pickupCopy}>
             {order.delivery?.status === 'OFFERING'
-              ? 'Order is ready and offered to nearby riders. Once a rider accepts, ask for their 6-digit pickup code.'
+              ? 'Order is ready and offered to nearby riders. Once a rider accepts, ask for their 4-digit pickup code.'
               : 'Order is queued and waiting for an available nearby rider.'}
           </Text>
         </View>
@@ -172,23 +172,23 @@ export default function OrderCard({ order, products = [], busy, colors, onAction
           </View>
           <Text style={s.pickupCopy}>
             {order.delivery.riderName
-              ? `Assigned rider: ${order.delivery.riderName}${order.delivery.riderPublicId?` · ${order.delivery.riderPublicId}`:''}. Ask them for their six-digit pickup code before handing over the order.`
-              : 'Ask the rider to show their six-digit pickup code before handing over the order.'}
+              ? `Assigned rider: ${order.delivery.riderName}${order.delivery.riderPublicId?` · ${order.delivery.riderPublicId}`:''}. Ask them for their 4-digit pickup code before handing over the order.`
+              : 'Ask the rider to show their 4-digit pickup code before handing over the order.'}
           </Text>
           <FormField
             label="Rider pickup code"
             value={pickupCode}
-            onChangeText={value => setPickupCode(value.replace(/\D/g, '').slice(0, 6))}
+            onChangeText={value => setPickupCode(value.replace(/\D/g, '').slice(0, 4))}
             placeholder="000000"
             keyboardType="number-pad"
-            maxLength={6}
+            maxLength={4}
             dark={colors.isDark}
           />
           <Pressable
             accessibilityRole="button"
             onPress={() => onVerifyPickup(order.id, pickupCode)}
-            disabled={busy || pickupCode.length !== 6}
-            style={[s.primaryButton, (busy || pickupCode.length !== 6) && s.disabled]}
+            disabled={busy || pickupCode.length !== 4}
+            style={[s.primaryButton, (busy || pickupCode.length !== 4) && s.disabled]}
           >
             <Text style={s.primaryText}>{busy ? 'Verifying…' : 'Verify pickup code'}</Text>
           </Pressable>
@@ -440,6 +440,11 @@ const styles = (c: AppColors, bottomInset: number) =>
       borderRadius: vendorRadius.md,
       backgroundColor: c.cream,
     },
+    customerNote: { padding: 14, gap: 9, borderLeftWidth: 4, borderLeftColor: '#D28A18', borderWidth: 1, borderColor: '#E9C77D', borderRadius: vendorRadius.md, backgroundColor: '#FFF5D9' },
+    customerNoteHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    customerNoteIcon: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center', borderRadius: vendorRadius.sm, backgroundColor: '#F7E5B7' },
+    customerNoteLabel: { flex: 1, fontSize: 9, fontWeight: '900', letterSpacing: 0.8, color: '#78500D' },
+    customerNoteText: { fontSize: 13, lineHeight: 19, fontWeight: '700', color: '#392B13' },
     pickupHeading: { flexDirection: 'row', alignItems: 'center', gap: 8 },
     pickupIcon: {
       width: 30,

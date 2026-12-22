@@ -93,6 +93,30 @@ function sendarSettings() {
   return { apiUrl: url.origin, apiKey: apiKey!, senderId: senderId!, walletType };
 }
 
+/** Sends a delivery handoff code by plain SMS; the code is valid until the rider verifies it. */
+export async function sendPersistentDeliveryCode(phone:string,fetcher:typeof fetch=fetch):Promise<{code:string}> {
+  const configured=configuredTestCode();
+  const code=configured??randomInt(0,10_000).toString().padStart(4,'0');
+  if(configured)return {code};
+  const provider=process.env.SMS_PROVIDER?.trim().toLowerCase()||'infobip';
+  const bodyText=`Smile pickup delivery code: ${code}. Give this code to your rider to confirm delivery.`;
+  try{
+    if(provider==='sendar'){
+      const config=sendarSettings();
+      const response=await fetcher(`${config.apiUrl}/api/sms/send`,{method:'POST',headers:{'API-KEY':config.apiKey,'content-type':'application/json',accept:'application/json'},body:JSON.stringify({contact:[{number:phone.replace(/^\+/,''),body:bodyText,sms_type:'plain'}],wallet_type:config.walletType,sender_id:config.senderId}),signal:AbortSignal.timeout(10_000)});
+      const result=await response.json().catch(()=>null) as SendarResponse|null;
+      if(!response.ok||result?.status!==true)throw new PhoneVerificationError(`Sendar rejected the delivery code SMS (HTTP ${response.status}).`,502);
+      return {code};
+    }
+    if(provider!=='infobip')throw new PhoneVerificationError('SMS_PROVIDER must be either sendar or infobip.',503);
+    const config=infobipSettings();
+    const response=await fetcher(`${config.baseUrl}/sms/2/text/advanced`,{method:'POST',headers:{authorization:`App ${config.apiKey}`,'content-type':'application/json',accept:'application/json'},body:JSON.stringify({messages:[{from:config.sender,to:phone.replace(/^\+/,''),content:{text:bodyText}}]}),signal:AbortSignal.timeout(10_000)});
+    const result=await response.json().catch(()=>null) as {messages?:Array<{messageId?:string}>}|null;
+    if(!response.ok||!result?.messages?.[0]?.messageId)throw new PhoneVerificationError(`Infobip rejected the delivery code SMS (HTTP ${response.status}).`,502);
+    return {code};
+  }catch(error){if(error instanceof PhoneVerificationError)throw error;throw new PhoneVerificationError('Could not send the delivery code SMS.');}
+}
+
 type SendarResponse = { status?: boolean; data?: Array<{ message_id?: string; status?: string }> };
 
 async function sendSendarSmsVerification(phone: string, fetcher: typeof fetch, email?: string): Promise<PhoneVerificationResult> {
